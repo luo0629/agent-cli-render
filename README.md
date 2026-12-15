@@ -55,20 +55,10 @@ npm uninstall -g codex-render
 
 ## 渲染示例
 
-### 订单履约 · 横向流程图、中文表格与提示块
-
 表格按中英文和 Emoji 的实际终端宽度对齐；窗口较窄时自动转为字段列表，避免长句挤进窄列。（[示例源码](examples/showcase.md)）
 
 <p align="center">
   <img src="docs/preview-zh.png" width="780" alt="">
-</p>
-
-### 用户登录 · 条件分支、失败重试与长图滚动
-
-从顶部起点自上而下阅读，圆角矩形表示步骤、菱形标出判断、红绿语义区分异常与成功，长图自动分段绘制。（[示例源码](examples/branches.md)）
-
-<p align="center">
-  <a href="docs/login-flow.png"><img src="docs/login-flow.png" width="580" alt=""></a>
 </p>
 
 > 图形模式支持常用流程图、时序图、类图、ER 图、状态图、XY 图与简单饼图；甘特图与思维导图以清晰文字排版展示。

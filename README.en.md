@@ -53,22 +53,12 @@ codex-render disable --profile-file $PROFILE.CurrentUserAllHosts
 npm uninstall -g codex-render
 ```
 
-## Examples
-
-### Order Fulfillment · Horizontal Flow, Table, and Callout
+## Example
 
 Tables align CJK, Latin, and emoji columns by true terminal width, and automatically switch to stacked field cards in narrow panes. ([Source](examples/showcase.en.md))
 
 <p align="center">
   <img src="docs/preview-en.png" width="780" alt="">
-</p>
-
-### Sign-In Flow · Decisions, Retries, and Long Diagram Scrolling
-
-Reads cleanly from top to bottom with distinct capsules, step rectangles, and decision diamonds. Tall diagrams render smoothly in visible sections. ([Source](examples/branches.md))
-
-<p align="center">
-  <a href="docs/login-flow.png"><img src="docs/login-flow.png" width="580" alt=""></a>
 </p>
 
 > Graphics mode supports common flowcharts, sequence, class, ER, state, XY, and simple pie diagrams. Gantt charts and mind maps render as structured text.
