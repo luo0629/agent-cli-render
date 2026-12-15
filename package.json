@@ -29,6 +29,7 @@
     "README.md",
     "README.en.md",
     "docs/*.png",
+    "docs/*.svg",
     "docs/guide.zh-CN.md",
     "docs/publishing.md"
   ],
