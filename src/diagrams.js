@@ -1,7 +1,7 @@
 import { parseMermaid, renderMermaidASCII } from 'beautiful-mermaid';
 import { fenced, pad, width, wrap } from './cells.js';
 
-function pathOrder(g) {
+export function pathOrder(g) {
   if (g.nodes.size < 2 || g.edges.length !== g.nodes.size - 1 || g.subgraphs.length) return;
   const next = new Map(),
     sources = new Set(g.nodes.keys());
@@ -275,6 +275,14 @@ export function diagram(source, w, cfg, original) {
     if (!clean.length || clean.length > 160 || clean.some((s) => s.length > 1500)) return original;
     const rows = clean.map((s) => s.trim());
     const kind = rows[0].split(/[\s;]/)[0];
+    if (cfg.picture && cfg.mermaid === 'auto') {
+      try {
+        const image = cfg.picture(clean.join('\n'), w);
+        if (image) return image;
+      } catch {
+        /* Raster errors must not disable the character renderer. */
+      }
+    }
     let result;
     if (['graph', 'flowchart'].includes(kind)) result = flow(source, w, cfg);
     else if (cfg.mermaid === 'native') return original;

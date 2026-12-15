@@ -5,6 +5,7 @@ export const defaults = Object.freeze({
   width: 0,
   margin: 8,
   mermaid: 'auto',
+  graphics: 'auto',
   nodeWidth: 28,
   tables: 'auto',
   alerts: true,
@@ -30,6 +31,7 @@ export function validate(value) {
     if (!Number.isInteger(v) || v < min || v > max)
       throw Error(`Invalid ${key}: expected ${min}..${max}`);
   }
+  if (!['auto', 'sixel', 'off'].includes(o.graphics)) throw Error('Invalid graphics mode');
   if (!['auto', 'compact', 'native', 'off'].includes(o.mermaid)) throw Error('Invalid mermaid mode');
   if (!['auto', 'grid', 'stack', 'off'].includes(o.tables)) throw Error('Invalid tables mode');
   for (const k of ['alerts', 'enabled'])

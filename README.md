@@ -1,6 +1,22 @@
-# Codex Render 0.2.0
+# Codex Render 0.3.1
 
 在官方 Codex CLI 的原终端里阅读长流程图、中文表格和 GitHub 风格提示块。不弹窗、不替换 Codex、不需要第二次模型调用。它是**非官方的本地显示适配器**，不是 OpenAI 内置插件，也不是 Codex 的 Fork。
+
+## 0.3.1：在原生会话里显示彩色图（实验性）
+
+图形模式在**当前 Windows Terminal** 里显示真实像素，不开浏览器、侧栏或第二个窗口。保留官方 Codex 输入框。需要 Windows x64、微软雅黑字体及支持 Sixel 的 Windows Terminal。安装后先运行：
+
+```powershell
+codex-render graphics-test                # 离线登录流程示例，不调用模型
+codex-render --check                      # Graphics: Sixel 10x20 或 text
+codex-render                              # 自动检测后进入官方界面
+codex-render --graphics off               # 单次退回 0.2 的文字模式
+```
+
+- **怎么判断成功**：`graphics-test` 应显示彩色的「用户登录」流程图，含橙色菱形、红色错误分支、绿色成功节点；图下方的说明不应重叠。若是字符框，先确认没有重定向、未处于 IDE/多路复用器中，且配置为 `mermaid: auto`。在已知支持 Sixel 的 Windows Terminal 中可尝试 `codex-render --graphics sixel graphics-test`，显示正常后再试 `codex-render --graphics sixel`。强制模式跳过协商，假定每格 10×20 个 Sixel 像素，不支持的终端可能不显示图片。
+- **图形范围**：常用流程图（包括分支、回路、子图）、时序图、类图、ER 图、状态图、XY 图、简单饼图。无分支的长横向矩形链会分成两列蛇形排列。使用本地 SVG 排版和位图渲染，不执行 Mermaid 脚本或下载字体、图片。不是完整的 Mermaid.js；不支持的语法、过大或难以辨认的图走原有字符/源码路径。甘特图、思维导图、表格和提示块仍使用文字；未实现任意 Markdown 图片、公式图片或 Kitty/iTerm2 协议。
+- **工作方式**：自动模式以终端实际应答为准。即使 Windows Terminal 继承了 `TERM=dumb`，仍会探测 Sixel 和单元格尺寸。只有明确声明 Sixel 的 Windows Terminal 缺少尺寸应答时才使用 10×20 默认值。没有 Sixel 应答或输出重定向时保留文字，`graphics-test` 和 `--check` 会显示具体原因。图形开启时通过 ConPTY 启动同一个官方界面，按完整 Mermaid 块预留行，镜像屏幕定位后再向外层终端写入 Sixel。每次会话最多注册 64 张不同的图，在内存里保留最近使用的几张位图。会话文件保存原文；TUI 复制文本可能包含占位符，若需源码请用原版打开会话。
+- **已知边界**：窗口变窄时在原有行数内重绘可见部分，不会重新排布已经进入终端滚动历史的像素。极窄窗口、快速缩放、特殊输入法与终端主题仍需实机验证。`--graphics off` 可绕过伪终端；`--native` 完全绕过适配器。不会修改官方二进制。
 
 ## 先试一下
 
@@ -22,7 +38,7 @@ node .\bin\codex-render.js               # 当前终端试用，不修改 PowerS
 ```powershell
 New-Item -ItemType Directory -Force .\outputs | Out-Null
 npm pack --ignore-scripts --pack-destination .\outputs
-npm install -g --offline --ignore-scripts --no-audit --no-fund .\outputs\codex-render-local-0.2.0.tgz
+npm install -g --offline --ignore-scripts --no-audit --no-fund .\outputs\codex-render-local-0.3.1.tgz
 codex-render --check
 codex-render preview --width 60
 codex-render enable --profile-file $PROFILE.CurrentUserAllHosts
@@ -47,7 +63,7 @@ npm uninstall -g codex-render-local
 
 ## 渲染策略
 
-- **Mermaid**：短图默认交还原生渲染。长横图根据估算宽度和边数改成紧凑纵向字符图；节点按终端显示宽度换行，优先使用中文词边界。不拆分 emoji 或组合字符。带回路、子图、多个分支的图表放不下时，用编号和有方向的连线表达相邻关系。
+- **Mermaid 文字模式**：短图默认交还原生渲染。长横图根据估算宽度和边数改成紧凑纵向字符图；节点按终端显示宽度换行，优先使用中文词边界。不拆分 emoji 或组合字符。带回路、子图、多个分支的图表放不下时，用编号和有方向的连线表达相邻关系。
 - **扩展图表**：支持常用 `sequenceDiagram`、`classDiagram`、`erDiagram`、`stateDiagram-v2`、`xychart-beta` 的字符转换。饼图以百分比条形图显示，思维导图以缩进树显示，甘特图以分组任务清单显示（不计算日历跨度）。这些是终端表示，不保证复刻 Mermaid.js 的全部语法、配色和布局。非常复杂、过大或无法解析的输入尽量原样交还 Codex。
 - **表格**：以实际显示列宽对齐中英文、emoji 和数字；根据内容分配列宽、支持折行和冒号指定对齐。列太多时改成逐行字段列表。建议在行首使用 `|`；无外侧竖线的表头需要另起段落且第一处分隔符位于前 17 个字符内。文本框中的 Markdown 链接和样式可能按字面展示。
 - **提示块**：将 `> [!NOTE]`、`TIP`、`IMPORTANT`、`WARNING`、`CAUTION` 转为带中文标题的字符框。普通引用、代码块与嵌套示例不做转换。
@@ -62,6 +78,7 @@ npm uninstall -g codex-render-local
   "width": 0,
   "margin": 8,
   "mermaid": "auto",
+  "graphics": "auto",
   "nodeWidth": 28,
   "tables": "auto",
   "alerts": true,
@@ -73,6 +90,7 @@ npm uninstall -g codex-render-local
 |---|---|
 | `width` | 0 自动读取窗口列数，或 24–500 固定列数 |
 | `margin` | 0–32，给 Codex 的缩进、边栏等预留的列数 |
+| `graphics` | `auto` 协商 Sixel；`sixel` 强制 Windows Terminal 几何；`off` 关闭图形。只在 `mermaid` 为 `auto` 时生效 |
 | `mermaid` | `auto` 智能选择；`compact` 优先字符图；`native` 只调整流程方向和部分矩形节点换行；`off` 原样传给 Codex |
 | `nodeWidth` | 6–80，紧凑流程图节点文字最大显示列数 |
 | `tables` | `auto` 中文或过宽表格自适应；`grid` 优先网格；`stack` 每行一组字段；`off` 原样传递 |
@@ -96,6 +114,8 @@ npm run test:e2e
 New-Item -ItemType Directory -Force .\outputs | Out-Null
 npm pack --ignore-scripts --pack-destination .\outputs
 ```
+
+图形测试采用模拟的 Sixel 终端能力应答，实际捕获并解码穿过 ConPTY 的图像，检查 34 行滚动、历史恢复、缩放和输入；这不等于对实际 Windows Terminal 窗口的屏幕截图验收。
 
 `test/native.cjs` 需要 Windows、pwsh 和 npm 版 Codex。它用临时 `CODEX_HOME`、临时 PowerShell profile、本地模拟流式响应和 88 列伪终端运行官方程序；先复现原版超宽报错，再测试命令接入、历史恢复、原文保留与 profile 还原。不会用用户账号发起真实模型调用。测试夹具生成在项目 `work/` 下，不打入安装包。预览样例见 `examples/demo.md`。
 

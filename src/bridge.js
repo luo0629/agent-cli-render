@@ -52,7 +52,7 @@ export function native(exe, args) {
     process.exitCode = code ?? 1;
   });
 }
-export function bridge(exe, args, cfg) {
+export function bridge(exe, args, cfg, terminal) {
   const key = crypto.randomBytes(32).toString('hex');
   const wss = new WebSocketServer({
     port: 0,
@@ -83,10 +83,17 @@ export function bridge(exe, args, cfg) {
   wss.on('error', (e) => stop(1, e.message));
   wss.once('listening', () => {
     const address = 'ws://127.0.0.1:' + wss.address().port;
-    tui = spawn(exe, ['--remote', address, '--remote-auth-token-env', 'CODEX_RENDER_LOCAL', ...args], {
-      stdio: 'inherit',
-      env: { ...process.env, CODEX_RENDER_LOCAL: key },
-    });
+    const params = ['--remote', address, '--remote-auth-token-env', 'CODEX_RENDER_LOCAL', ...args];
+    const env = { ...process.env, CODEX_RENDER_LOCAL: key };
+    if (terminal) {
+      try {
+        tui = terminal(exe, params, env);
+      } catch (e) {
+        delete cfg.picture;
+        console.error('Sixel unavailable: ' + e.message);
+      }
+    }
+    tui ??= spawn(exe, params, { stdio: 'inherit', env });
     tui.on('error', (e) => stop(1, e.message));
     tui.on('exit', (code) => stop(code ?? 1));
   });

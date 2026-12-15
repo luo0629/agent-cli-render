@@ -93,6 +93,7 @@ enabled = false
   for (const k of Object.keys(env)) if (/^(OPENAI_|CODEX_(?!HOME)|AZURE_)/i.test(k)) delete env[k];
   env.CODEX_RENDER_CONFIG = path.join(home, 'config.json');
 
+  fs.writeFileSync(env.CODEX_RENDER_CONFIG, JSON.stringify({ graphics: 'off' }));
   const run = (args) => {
     const r = spawnSync(process.execPath, [cli, ...args], { env, cwd, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
@@ -102,13 +103,26 @@ enabled = false
   const profileArgs = ['--profile-file', ps1];
   const screenTest = (label, program, args) =>
     new Promise((resolve, reject) => {
-      const rows = 145,
+      const rows = label === 'sixel' ? 34 : 145,
         cols = 88;
       const term = new Terminal({ rows, cols, allowProposedApi: true, scrollback: 300 });
-      const child = pty.spawn(program, args, { cwd, env, cols, rows });
+      const graphics = label.startsWith('sixel');
+      if (graphics) {
+        term.parser.registerCsiHandler({ final: 'c' }, () => {
+          child.write('\x1b[?65;1;4;6;22c');
+          return true;
+        });
+      }
+      const child = pty.spawn(program, args, { cwd, env, cols, rows, useConptyDll: graphics });
+      let vt = '',
+        stage = 0;
       let finished = false;
       let linger;
-      child.onData((data) => term.write(data));
+      child.onData((data) => {
+        if (graphics) vt += data;
+        if (graphics && data.includes('\x1b[16t')) child.write('\x1b[6;20;10t');
+        term.write(data);
+      });
       term.onData((d) => child.write(d));
       function snapshot() {
         let b = term.buffer.active;
@@ -119,7 +133,26 @@ enabled = false
       const timer = setTimeout(() => finish(true), 24000);
       const interval = setInterval(() => {
         const s = snapshot();
-        if (s.includes('END-DEMO') && s.includes('for shortcuts')) finish(false);
+        if (!s.includes('END-DEMO') || (!stage && !s.includes('for shortcuts'))) return;
+        if (!graphics) return finish(false);
+        if (!vt.includes('\x1bP0;1;q')) return;
+        if (stage === 0) {
+          stage = 1;
+          child.write('input-alive');
+          return;
+        }
+        if (!s.includes('input-alive')) return;
+        if (label === 'sixel-resume' && stage === 1) {
+          stage = 2;
+          term.resize(64, rows);
+          child.resize(64, rows);
+          return;
+        }
+        if (stage >= 2) {
+          if (!vt.includes('"1;1;610;')) return;
+          if (stage++ < 5) return;
+        }
+        finish(false);
       }, 400);
       child.onExit(() => {
         if (!finished) finish(true);
@@ -131,6 +164,7 @@ enabled = false
         clearTimeout(timer);
         clearInterval(interval);
         const output = snapshot();
+        if (graphics) fs.writeFileSync(path.join(home, label + '.vt'), vt);
         fs.writeFileSync(path.join(home, label + '.txt'), output);
         const complete = () => {
           if (!linger) return;
@@ -202,6 +236,30 @@ enabled = false
     ]);
     verify(resumed);
     console.log('PASS resume --last');
+    env.WT_SESSION = 'test-terminal';
+    env.TERM = 'dumb'; // Inherited by Windows Terminal when launched from a noninteractive host.
+    fs.writeFileSync(env.CODEX_RENDER_CONFIG, JSON.stringify({ graphics: 'auto' }));
+    for (const label of ['sixel', 'sixel-resume']) {
+      const args = label === 'sixel' ? ['please display fixture'] : ['resume', '--last'];
+      const inline = await screenTest(label, process.execPath, [cli, '--no-alt-screen', ...args]);
+      const vt = fs.readFileSync(path.join(home, label + '.vt'), 'utf8');
+      const images = [...vt.matchAll(/\x1bP0;1;q([\s\S]*?)\x1b\\/g)];
+      assert.match(inline, /课件中心/);
+      assert.match(inline, /input-alive/);
+      assert.doesNotMatch(inline, /~[a-f0-9]{10}\.\d{2}~|flowchart LR/);
+      const sizes = new Set();
+      for (const [, data] of images) {
+        const image = require('sixel').decode(data);
+        assert.ok(image.width >= 100 && image.height > 0);
+        if (image.height > 100) sizes.add(image.width);
+      }
+      console.log(label, 'Sixel frames', images.length, 'widths', [...sizes]);
+      assert.ok(sizes.size >= 4);
+      if (label === 'sixel-resume') assert.ok(sizes.has(610));
+    }
+    console.log(
+      'PASS Sixel, scroll, resume, resize and input through ConPTY with emulated terminal responses',
+    );
     run(['disable', ...profileArgs]);
     assert.equal(fs.readFileSync(ps1, 'utf8'), '# temporary integration fixture');
     console.log('PASS profile byte restoration');
@@ -210,7 +268,9 @@ enabled = false
     for (const file of files) {
       const src = fs.readFileSync(path.join(home, file), 'utf8');
       assert.match(src, /flowchart LR/);
-      assert.ok(!src.includes('警告 · WARNING') && !src.includes('╭─'));
+      assert.ok(
+        !src.includes('警告 · WARNING') && !src.includes('╭─') && !/~[a-f0-9]{10}\.\d{2}~/.test(src),
+      );
     }
     console.log('PASS backend originals remain unchanged');
     process.exitCode = 0;
