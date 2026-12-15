@@ -133,7 +133,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          npm publish "dist/codex-render-${VERSION}.tgz" --access public --ignore-scripts --provenance --registry=https://registry.npmjs.org/
+          npm publish "./dist/codex-render-${VERSION}.tgz" --access public --ignore-scripts --provenance --registry=https://registry.npmjs.org/
       - name: Create GitHub Release with attached archive
         shell: bash
         env:
