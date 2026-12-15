@@ -1,0 +1,52 @@
+{
+  "name": "codex-render-local",
+  "version": "0.2.0",
+  "description": "An unofficial local display adapter for the native Codex CLI on Windows",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "codex-render": "bin/codex-render.js"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bin/",
+    "src/",
+    "examples/",
+    "README.md",
+    "test/unit.test.js"
+  ],
+  "scripts": {
+    "test": "node --test test/unit.test.js",
+    "test:e2e": "node test/native.cjs",
+    "demo": "node bin/codex-render.js preview examples/demo.md --width 76",
+    "format": "prettier --write src bin test"
+  },
+  "dependencies": {
+    "beautiful-mermaid": "1.1.3",
+    "string-width": "9.0.0",
+    "ws": "8.23.2"
+  },
+  "bundleDependencies": [
+    "ws",
+    "string-width",
+    "beautiful-mermaid"
+  ],
+  "devDependencies": {
+    "@xterm/headless": "6.0.0",
+    "node-pty": "1.1.0",
+    "prettier": "3.6.2"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luo0629/codex-render.git"
+  }
+}

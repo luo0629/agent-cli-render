@@ -1,0 +1,55 @@
+import { readFileSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { join, dirname, resolve } from 'node:path';
+import { homedir } from 'node:os';
+export const defaults = Object.freeze({
+  width: 0,
+  margin: 8,
+  mermaid: 'auto',
+  nodeWidth: 28,
+  tables: 'auto',
+  alerts: true,
+  enabled: true,
+});
+export function configPath() {
+  return process.env.CODEX_RENDER_CONFIG
+    ? resolve(process.env.CODEX_RENDER_CONFIG)
+    : join(homedir(), '.codex-render', 'config.json');
+}
+export function validate(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Expected a JSON object');
+  for (const key of Object.keys(value))
+    if (!Object.hasOwn(defaults, key)) throw Error('Unknown option: ' + key);
+  const o = { ...defaults, ...value };
+  for (const [key, min, max] of [
+    ['width', 24, 500],
+    ['margin', 0, 32],
+    ['nodeWidth', 6, 80],
+  ]) {
+    const v = o[key];
+    if (key === 'width' && v === 0) continue;
+    if (!Number.isInteger(v) || v < min || v > max)
+      throw Error(`Invalid ${key}: expected ${min}..${max}`);
+  }
+  if (!['auto', 'compact', 'native', 'off'].includes(o.mermaid)) throw Error('Invalid mermaid mode');
+  if (!['auto', 'grid', 'stack', 'off'].includes(o.tables)) throw Error('Invalid tables mode');
+  for (const k of ['alerts', 'enabled'])
+    if (typeof o[k] !== 'boolean') throw Error(`Expected a boolean: ${k}`);
+  return o;
+}
+export function loadConfig(file = configPath()) {
+  if (!existsSync(file)) return { ...defaults };
+  try {
+    return validate(JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')));
+  } catch (e) {
+    throw Error(`${file}: ${e.message}`);
+  }
+}
+export function initConfig() {
+  const file = configPath();
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(defaults, null, 2) + '\n', { flag: 'wx' });
+  return file;
+}
+export function available(o, columns = process.stdout.columns || 88) {
+  return Math.max(16, Math.min(500, o.width || columns) - o.margin);
+}

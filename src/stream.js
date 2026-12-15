@@ -1,0 +1,151 @@
+import { table, divider, cells, alertStart, alertBlock } from './markdown.js';
+import { diagram } from './diagrams.js';
+import { defaults, available } from './config.js';
+const opener = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const closer = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+const maxBlock = 32768;
+// Bound the lookahead for a possible first unbordered GFM table column. Keep
+// the same rule for batched playback and incremental delivery.
+const canBeHeader = (s) => /^ {0,3}\|/.test(s) || s.slice(0, 17).includes('|');
+// One parser per assistant item, shared by stream handling and history playback.
+// Only a provisional header line or an open rich block needs lookahead.
+export class MarkdownStream {
+  constructor(cfg = defaults, columns = () => process.stdout.columns || 88) {
+    this.cfg = cfg;
+    this.columns = columns;
+    this.tail = '';
+    this.inLine = false;
+    this.block = null;
+    this.paragraph = false;
+  }
+  finish() {
+    const b = this.block;
+    if (!b) return '';
+    this.block = null;
+    const raw = b.raw;
+    const eol = raw.match(/\r?\n$/)?.[0] || '';
+    const body = eol ? raw.slice(0, -eol.length) : raw;
+    const w = available(this.cfg, this.columns());
+    try {
+      if (b.kind === 'table') return table(b.rows, w, this.cfg.tables, body) + eol;
+      if (b.kind === 'alert') return alertBlock(body, w) + eol;
+      if (b.kind === 'mermaid' && b.closed) {
+        const source = body.slice(body.indexOf('\n') + 1, body.lastIndexOf('\n')).replace(/\r$/, '');
+        return diagram(source, w, this.cfg, body) + eol;
+      }
+    } catch {
+      /* Preserve the complete source on unsupported input. */
+    }
+    return raw;
+  }
+  line(raw) {
+    const s = raw.replace(/\r?\n$/, '');
+    let prefix = '';
+    const b = this.block;
+    if (b) {
+      if (b.kind === 'mermaid' || b.kind === 'literal') {
+        const end = closer.exec(s);
+        b.closed = end && end[1][0] === b.mark[0] && end[1].length >= b.mark.length;
+        if (b.kind === 'literal') {
+          if (b.closed) this.block = null;
+          return raw;
+        }
+        b.raw += raw;
+        if (b.closed) return this.finish();
+        if (b.raw.length > maxBlock) {
+          this.block = { kind: 'literal', mark: b.mark, raw: '' };
+          return b.raw;
+        }
+        return '';
+      }
+      if (b.raw.length + raw.length <= maxBlock) {
+        if (b.kind === 'alert' && /^ {0,3}>/.test(s)) {
+          b.raw += raw;
+          return '';
+        }
+        if (b.kind === 'header' || b.kind === 'table') {
+          const row = cells(s);
+          if (
+            row &&
+            row.length === b.rows[0].length &&
+            (b.kind === 'table' || divider(row, b.rows[0].length))
+          ) {
+            b.rows.push(row);
+            b.kind = 'table';
+            b.raw += raw;
+            return '';
+          }
+        }
+      }
+      prefix = this.finish();
+    }
+    const start = opener.exec(s);
+    const wasParagraph = this.paragraph;
+    this.paragraph = false;
+    if (start) {
+      const render = this.cfg.mermaid !== 'off' && /^mermaid$/i.test(start[2].trim());
+      this.block = { kind: render ? 'mermaid' : 'literal', mark: start[1], raw: render ? raw : '' };
+      return prefix + (render ? '' : raw);
+    }
+    if (this.cfg.alerts && alertStart.test(s)) {
+      this.block = { kind: 'alert', raw };
+      return prefix;
+    }
+    const header =
+      this.cfg.tables !== 'off' &&
+      raw.length < maxBlock &&
+      canBeHeader(s) &&
+      (!wasParagraph || /^ {0,3}\|/.test(s)) &&
+      cells(s);
+    if (header) {
+      this.block = { kind: 'header', raw, rows: [header] };
+      return prefix;
+    }
+    this.paragraph = !!s.trim();
+    return prefix + raw;
+  }
+  feed(chunk, final = false) {
+    if (!this.cfg.enabled) return chunk;
+    let out = '',
+      start = 0;
+    const text = this.tail + chunk;
+    this.tail = '';
+    while (start < text.length) {
+      const nl = text.indexOf('\n', start);
+      const raw = text.slice(start, nl < 0 ? text.length : nl + 1);
+      start += raw.length;
+      if (this.inLine) {
+        out += raw;
+        this.inLine = nl < 0;
+        continue;
+      }
+      if (nl >= 0 || final) {
+        out += this.line(raw);
+        continue;
+      }
+      if (
+        !this.block &&
+        !/^ {0,3}(?:[`~>|]|\s*$)/.test(raw) &&
+        (this.paragraph ||
+          this.cfg.tables === 'off' ||
+          (raw.length >= 17 && !canBeHeader(raw)) ||
+          /^#{1,6} /.test(raw))
+      ) {
+        this.inLine = true;
+        this.paragraph = true;
+        out += raw;
+      } else if (raw.length > maxBlock) {
+        if (this.block?.kind === 'mermaid' || this.block?.kind === 'literal') {
+          out += this.block.raw;
+          this.block = { kind: 'literal', raw: '', mark: this.block.mark };
+        } else out += this.finish();
+        this.inLine = true;
+        out += raw;
+      } else this.tail = raw;
+    }
+    if (final) out += this.finish();
+    return out;
+  }
+}
+export const render = (text, cfg = defaults, columns) =>
+  new MarkdownStream(cfg, columns).feed(text, true);

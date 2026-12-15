@@ -1,0 +1,260 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { defaults, validate, available, loadConfig } from '../src/config.js';
+import { wrap, width } from '../src/cells.js';
+import { cells } from '../src/markdown.js';
+import { MarkdownStream, render } from '../src/stream.js';
+import { createFilter } from '../src/protocol.js';
+import { manageProfile } from '../src/profile.js';
+import { interactive } from '../src/bridge.js';
+const sample = readFileSync(new URL('../examples/demo.md', import.meta.url), 'utf8');
+const graph = sample.match(/```mermaid[\s\S]*?```/)[0];
+const table = sample.match(/\| 模块[\s\S]*?记录 \|/)[0];
+const fmt = (s, opts = {}, cols = 88) => render(s, { ...defaults, ...opts }, () => cols);
+const md = (s) => '```mermaid\n' + s + '\n```';
+const narrow = (text, w) => {
+  for (const line of text.split('\n')) assert.ok(width(line) <= w, `${width(line)}/${w} ${line}`);
+};
+const streaming = (s, size, opts = {}) => {
+  const p = new MarkdownStream({ ...defaults, ...opts }, () => 88);
+  let str = '';
+  for (let i = 0; i < s.length; i += size) str += p.feed(s.slice(i, i + size));
+  return str + p.feed('', true);
+};
+test('original ten Chinese nodes, compact direct arrow layout', () => {
+  const value = fmt(graph);
+  assert.equal(value.match(/↓/g).length, 9);
+  assert.doesNotMatch(value, /flowchart|mermaid/);
+  for (const [, label] of graph.matchAll(/\[([^\]]+)\]/g)) assert.ok(value.includes(label));
+  narrow(value, 24);
+});
+test('short graph stays native; explicit compact override and orientation retry', () => {
+  const s = md('flowchart LR\nA --> B');
+  assert.equal(fmt(s), s);
+  assert.match(fmt(s, { mermaid: 'compact' }), /↓/);
+  assert.match(fmt(graph, { mermaid: 'native' }), /flowchart TD/);
+  assert.match(fmt(graph.replace(' LR', ' RL'), { mermaid: 'native' }), /flowchart BT/);
+});
+test('wrap by cells, not bytes or code units', () => {
+  const s = '中文👨‍👩‍👧‍👦e\u0301';
+  assert.equal(width(s), 7);
+  assert.deepEqual(wrap(s, 4), ['中文', '👨‍👩‍👧‍👦e\u0301']);
+  const long = md('graph TD\nA[第一段中文超长课程标题还包含很多文字] --> B[完成]');
+  const value = fmt(long, { nodeWidth: 8 });
+  narrow(value, 13);
+  assert.ok(value.includes('课程'));
+  assert.match(fmt(long, { mermaid: 'native', nodeWidth: 8 }), /<br\/>/);
+});
+test('complex graphs retain forks, subgraph, decisions and back edge', () => {
+  const out = fmt(sample);
+  for (const name of ['▸ 后台任务', '◇ 审核通过?', '是 →', '否 →', '▶ #1', '发布课件', '90.0%'])
+    assert.ok(out.includes(name), name);
+});
+test('additional Mermaid families', () => {
+  const cases = [
+    ['mindmap\n root((教学))\n   课程\n   学生', '└─学生'],
+    ['gantt\n title 发布\n section 准备\n  审核 :a, 2026-12-15, 3d', '├─ 审核'],
+    ['classDiagram\nUser --> Comment', 'User'],
+    ['erDiagram\nA ||--o{ B : has', 'has'],
+    ['stateDiagram-v2\n[*] --> Idle\nIdle --> Done', 'Idle'],
+    ['xychart-beta\n bar [1,2,3]', '█'],
+  ];
+  for (const [src, label] of cases) {
+    const out = fmt(md(src));
+    assert.ok(out.startsWith('```text') && out.includes(label), out);
+  }
+});
+test('unknown syntax, quoted examples and open fences preserved exactly', () => {
+  for (const src of [
+    md('sankey-beta\nA,B,1'),
+    graph.slice(0, -1),
+    '````markdown\n' + sample + '\n````',
+    '```js\n' + table + '\n```',
+    '~~~text\n> [!TIP]\n~~~',
+    md('flowchart LR\nA[' + 'a'.repeat(17000) + ']-->B'),
+  ])
+    assert.equal(streaming(src, 13), src);
+});
+test('streaming matches final reply for varying chunk sizes including CRLF and EOF', () => {
+  for (const s of [
+    graph,
+    graph.replace(/```/g, '~~~').replaceAll('\n', '\r\n'),
+    sample,
+    'A\n\n' + table + '\n\n> [!TIP]\n> 多语言🌏',
+  ]) {
+    const expected = fmt(s);
+    for (const size of [1, 2, 5, 7, 11, 53, 88, 130, 205, 512])
+      assert.equal(streaming(s, size), expected, `split ${size}`);
+  }
+});
+test('grid aligns CJK + Latin + emoji, wraps at requested width', () => {
+  for (const cols of [52, 70, 90]) {
+    const grid = fmt(table.replace('FastAPI', 'A👩‍💻B'), { tables: 'grid' }, cols)
+      .split('\n')
+      .slice(1, -1);
+    assert.ok(grid[0].includes('┬'));
+    assert.equal(new Set(grid.map((s) => width(s))).size, 1);
+    narrow(grid.join('\n'), cols - 8);
+  }
+});
+test('separators, escaped pipes, inline literals and non-table text', () => {
+  assert.deepEqual(cells('| a \\| b | `a|b` |'), ['a | b', '`a|b`']);
+  const simple = '字段 | 说明\n:--- | ---:\n接口 | `A|B`';
+  const grid = fmt(simple);
+  assert.match(grid, /┬/);
+  assert.ok(grid.includes('`A|B`'));
+  assert.equal(fmt('x | y\nabc|def'), 'x | y\nabc|def');
+  assert.equal(fmt('a|b\n---|---\n1|2'), 'a|b\n---|---\n1|2');
+});
+test('very narrow terminal stacks without dropping data', () => {
+  const out = fmt(table, {}, 39);
+  assert.ok(out.includes('模块 : 课件中心'));
+  assert.ok(out.includes('PostgreSQL'));
+  narrow(out, 31);
+});
+test('five alert styles and a normal quote', () => {
+  for (const type of ['IMPORTANT', 'NOTE', 'TIP', 'WARNING', 'CAUTION']) {
+    const out = fmt(`> [!${type}]\n> 第一句\n> 第二句\n\n后文`);
+    assert.ok(
+      out.includes('· ' + type) &&
+        out.includes('第一句') &&
+        out.includes('第二句') &&
+        out.endsWith('后文'),
+    );
+  }
+  assert.equal(fmt('> Hello'), '> Hello');
+});
+test('independent toggles, width and config validation', () => {
+  assert.equal(fmt(sample, { enabled: false }), sample);
+  assert.equal(fmt(sample, { tables: 'off', alerts: false, mermaid: 'off' }), sample);
+  assert.equal(available(defaults, 88), 80);
+  assert.throws(() => validate({ x: 1 }));
+  assert.throws(() => validate({ nodeWidth: 0 }));
+  assert.throws(() => validate({ tables: 'oops' }));
+  assert.equal(loadConfig('non-existent-config.json').margin, 8);
+});
+test('interleaved threads, same item id, flush final fence at EOF', () => {
+  const f = createFilter(defaults, () => 88),
+    messages = [];
+  const send = (method, p) =>
+    f(JSON.stringify({ method, params: { turnId: 'u', ...p } }), (v) => messages.push(JSON.parse(v)));
+  for (let i = 0; i < graph.length; i += 5) {
+    for (const [threadId, src] of [
+      ['A', graph],
+      ['B', 'ordinary'],
+    ])
+      send('item/agentMessage/delta', { threadId, itemId: 'a', delta: src.slice(i, i + 5) });
+  }
+  for (const [threadId, text] of [
+    ['A', graph],
+    ['B', 'ordinary'],
+  ])
+    send('item/completed', { threadId, item: { type: 'agentMessage', id: 'a', text } });
+  for (const [id, text] of [
+    ['A', fmt(graph)],
+    ['B', 'ordinary'],
+  ]) {
+    const group = messages.filter((m) => m.params.threadId === id);
+    assert.equal(group.map((m) => m.params.delta).join(''), text);
+    assert.equal(group.at(-1).params.item.text, text);
+  }
+});
+test('approval, tool and user messages stay byte-identical', () => {
+  const f = createFilter();
+  for (const event of [
+    { id: 7, method: 'item/commandExecution/requestApproval', params: { command: graph } },
+    { method: 'item/completed', params: { item: { type: 'userMessage', text: graph } } },
+    { method: 'item/commandExecution/outputDelta', params: { delta: graph } },
+    {
+      method: 'item/fileChange/requestApproval',
+      params: { item: { type: 'agentMessage', text: sample } },
+    },
+  ]) {
+    const s = JSON.stringify(event);
+    let out;
+    f(s, (x) => (out = x));
+    assert.equal(out, s);
+  }
+});
+test('paginated and nested history', () => {
+  const f = createFilter(defaults, () => 88);
+  const item = { type: 'agentMessage', text: graph };
+  const row = { items: [item, { type: 'userMessage', text: graph }] };
+  const result = { thread: { turns: [row] }, data: [row, { item }] };
+  let out;
+  f(JSON.stringify({ id: 2, result }), (s) => (out = JSON.parse(s).result));
+  assert.equal(out.thread.turns[0].items[0].text, fmt(graph));
+  assert.equal(out.data[0].items[1].text, graph);
+  assert.equal(out.data[1].item.text, fmt(graph));
+});
+test('PowerShell markers idempotent, BOM, UTF16, line endings and unrelated edits preserved', () => {
+  const scratch = join(process.cwd(), 'work');
+  mkdirSync(scratch, { recursive: true });
+  const dir = mkdtempSync(join(scratch, 'profile-'));
+  let i = 0;
+  for (const [src, encoding] of [
+    ['', 'utf8'],
+    ['# 保留', 'utf8'],
+    ['\ufeff# first\r\n', 'utf16le'],
+    ['\ufeff# line\n', 'utf8'],
+  ]) {
+    const p = join(dir, `file${i++}.ps1`);
+    const original = Buffer.from(src, encoding);
+    writeFileSync(p, original);
+    assert.equal(manageProfile('enable', p), 'enabled');
+    const enabled = readFileSync(p, encoding);
+    assert.equal(manageProfile('enable', p), 'already enabled');
+    assert.equal(manageProfile('disable', p), 'disabled');
+    assert.deepEqual(readFileSync(p), original);
+    writeFileSync(p, enabled.replace('node.exe', 'changed.exe'), encoding);
+    assert.throws(() => manageProfile('disable', p));
+  }
+});
+test('do not route command execution, config flags or non-UI requests through the bridge', () => {
+  for (const args of [
+    ['exec', 'help'],
+    ['--version'],
+    ['--remote', 'ws://localhost:1234'],
+    ['-s', 'read-only'],
+    ['login'],
+  ])
+    assert.equal(interactive(args), false);
+  for (const args of [[], ['hello'], ['resume', '--last'], ['--no-alt-screen', 'resume', '123']])
+    assert.ok(interactive(args));
+});
+
+test('ordinary prose streams before the line ends, following structures stay aligned', () => {
+  const p = new MarkdownStream();
+  const lead = '这里是第一段较长的普通文字，不需要等待整轮回答结束。';
+  assert.equal(p.feed(lead), lead);
+  assert.equal(p.feed('继续'), '继续');
+  assert.equal(p.feed('\n\n' + graph, true), '\n\n' + fmt(graph));
+});
+test('incomplete diagram flushes on interrupted turn and no extra data is injected', () => {
+  const f = createFilter();
+  const text = graph.slice(0, -5);
+  const log = [];
+  for (const m of [
+    {
+      method: 'item/agentMessage/delta',
+      params: { threadId: 't', turnId: 'u', itemId: 'i', delta: text },
+    },
+    { method: 'turn/completed', params: { threadId: 't', turn: { id: 'u', status: 'interrupted' } } },
+  ])
+    f(JSON.stringify(m), (s) => log.push(JSON.parse(s)));
+  assert.equal(log.length, 2);
+  assert.equal(log[0].params.delta, text);
+  assert.equal(log[1].params.turn.status, 'interrupted');
+});
+test('profile disable preserves edits after the managed section', () => {
+  const dir = mkdtempSync(join(process.cwd(), 'work', 'profile-'));
+  const p = join(dir, 'profile.ps1');
+  writeFileSync(p, '# user settings\n');
+  manageProfile('enable', p);
+  writeFileSync(p, readFileSync(p, 'utf8') + '# another program\n');
+  manageProfile('disable', p);
+  assert.equal(readFileSync(p, 'utf8'), '# user settings\n# another program\n');
+});
