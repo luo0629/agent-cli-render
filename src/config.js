@@ -6,6 +6,9 @@ export const defaults = Object.freeze({
   margin: 8,
   mermaid: 'auto',
   graphics: 'auto',
+  theme: 'auto',
+  scale: 1,
+  headings: true,
   nodeWidth: 28,
   tables: 'auto',
   alerts: true,
@@ -31,10 +34,13 @@ export function validate(value) {
     if (!Number.isInteger(v) || v < min || v > max)
       throw Error(`Invalid ${key}: expected ${min}..${max}`);
   }
+  if (!['auto', 'light', 'dark'].includes(o.theme)) throw Error('Invalid theme');
+  if (!Number.isFinite(o.scale) || o.scale < 0.75 || o.scale > 1.5)
+    throw Error('Invalid scale: expected 0.75..1.5');
   if (!['auto', 'sixel', 'off'].includes(o.graphics)) throw Error('Invalid graphics mode');
   if (!['auto', 'compact', 'native', 'off'].includes(o.mermaid)) throw Error('Invalid mermaid mode');
   if (!['auto', 'grid', 'stack', 'off'].includes(o.tables)) throw Error('Invalid tables mode');
-  for (const k of ['alerts', 'enabled'])
+  for (const k of ['alerts', 'enabled', 'headings'])
     if (typeof o[k] !== 'boolean') throw Error(`Expected a boolean: ${k}`);
   return o;
 }

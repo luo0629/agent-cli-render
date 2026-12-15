@@ -1,54 +1,80 @@
+import { appearance, nodePalette } from './appearance.js';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { Resvg } from '@resvg/resvg-js';
 import sixel from 'sixel';
 import { renderMermaidSVG, parseMermaid } from 'beautiful-mermaid';
 import { pathOrder } from './diagrams.js';
-import { width } from './cells.js';
+import { width, wrap } from './cells.js';
 
 const font = 'Microsoft YaHei';
 const fonts = ['msyh.ttc', 'msyhbd.ttc']
   .map((name) => join(process.env.SystemRoot || 'C:/Windows', 'Fonts', name))
   .filter(existsSync);
-const colors = {
-  bg: '#f8fafc',
-  fg: '#172554',
-  _text: '#153668',
-  '_text-sec': '#344b69',
-  '_text-muted': '#526786',
-  _line: '#506c92',
-  _arrow: '#35557e',
-  '_node-fill': '#e1efff',
-  '_node-stroke': '#568bd3',
-  '_inner-stroke': '#c5d5e8',
-  '_group-fill': '#eff4fb',
-  '_group-hdr': '#dbeafe',
-};
 const xml = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 function canvas(w, h, body) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${body}</svg>`;
 }
-// Wrap long linear workflows into alternating rows, without reordering steps.
-function workflow(list) {
-  const box = Math.max(130, Math.ceil(Math.max(...list.map((n) => width(n.label))) * 7.5) + 34);
-  const dx = box + 40,
-    dy = 72,
-    h = Math.ceil(list.length / 2) * dy;
-  let body = '';
-  for (const [i, n] of list.entries()) {
-    const right = i % 4 === 1 || i % 4 === 2;
-    const x = 14 + (right ? dx : 0),
-      y = 16 + Math.floor(i / 2) * dy;
-    const last = i === list.length - 1;
-    body += `<rect x="${x}" y="${y}" width="${box}" height="40" rx="10" fill="${last ? '#d1fae5' : '#e1efff'}" stroke="${last ? '#059669' : '#568bd3'}"/><text x="${x + box / 2}" y="${y + 25}" font-size="14" text-anchor="middle" fill="#153668">${xml(n.label)}</text>`;
-    if (!last) {
-      const [cx, cy, angle] = i % 2 ? [x + box / 2, y + 56, 90] : [box + 34, y + 20, right ? 180 : 0];
-      body += `<path transform="translate(${cx} ${cy}) rotate(${angle})" d="M-12 0H10 M4 -5L10 0L4 5" fill="none" stroke="#35557e" stroke-width="1.7" stroke-linecap="round"/>`;
+// Keep LR chains left-to-right on every row. Wrap labels before sacrificing
+// columns, then choose the fewest balanced rows with readable text.
+function workflow(list, colors) {
+  const labels = list.map(({ label }) => {
+    const size = width(label);
+    if (size <= 10) return [label];
+    const half = Math.ceil(size / 2);
+    const lines = wrap(label, half);
+    return lines.length <= 2 ? lines : wrap(label, half + 2);
+  });
+  const box = Math.max(72, Math.ceil(Math.max(...labels.flat().map((line) => width(line))) * 8.4) + 18);
+  const h = 20 * Math.max(...labels.map((lines) => lines.length)) + 16;
+  const dx = box + 26,
+    dy = h + 34;
+  function layout(limit, height, zoom) {
+    let best;
+    for (let rows = 1; rows <= list.length; rows++) {
+      const cols = Math.ceil(list.length / rows);
+      if (Math.ceil(list.length / cols) !== rows) continue;
+      const w = cols * dx - 10,
+        total = rows * dy - 18;
+      const scale = Math.min(limit / w, height / total);
+      if (!best || scale > best.scale) best = { cols, w, total, scale };
+      if (scale >= Math.max(0.8, zoom)) break;
     }
+    if (best.scale < 0.8) return;
+    const { cols, w, total } = best;
+    let body = '';
+    const arrow = `fill="none" stroke="${colors._arrow}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"`;
+    for (const [i, lines] of labels.entries()) {
+      const col = i % cols,
+        x = 8 + col * dx,
+        y = 8 + Math.floor(i / cols) * dy;
+      const cx = x + box / 2,
+        cy = y + h / 2;
+      const last = i === labels.length - 1;
+      const [fill, stroke, text] = last
+        ? colors.success
+        : i === 0
+          ? colors.start
+          : [colors['_node-fill'], colors['_node-stroke'], colors._text];
+      body += `<rect x="${x}" y="${y}" width="${box}" height="${h}" rx="10" fill="${fill}" stroke="${stroke}"/>`;
+      for (const [j, line] of lines.entries()) {
+        const baseline = cy + 6 + 20 * (j - (lines.length - 1) / 2);
+        body += `<text x="${cx}" y="${baseline}" font-size="16" font-weight="500" text-anchor="middle" fill="${text}">${xml(line)}</text>`;
+      }
+      if (last) continue;
+      if (col < cols - 1) {
+        body += `<path d="M${x + box + 5} ${cy}h16 m-5 -5l5 5 -5 5" ${arrow}/>`;
+      } else {
+        // The return connector stays entirely in the gap between rows.
+        const turn = cols === 1 ? 'v26' : `v6 q0 7 -7 7 H${8 + box / 2 + 7} q-7 0 -7 7 v6`;
+        body += `<path d="M${cx} ${y + h + 4}${turn} m-5 -5l5 5 5 -5" ${arrow}/>`;
+      }
+    }
+    return finishVector(canvas(w, total, body), colors);
   }
-  return canvas(dx * 2 - 12, h, body);
+  return { layout };
 }
-function pie(src) {
+function pie(src, colors) {
   const [header, ...lines] = src.split(/\r?\n/).map((s) => s.trim());
   let title = header.replace(/^pie\s*(?:showData\s*)?(?:title\s*)?/i, '');
   if (lines[0]?.startsWith('title ')) title = lines.shift().slice(6);
@@ -66,7 +92,7 @@ function pie(src) {
     '#65a30d',
     '#475569',
   ];
-  let body = `<text x="18" y="26" font-size="15" fill="#172554">${xml(title)}</text>`;
+  let body = `<text x="18" y="26" font-size="16" font-weight="600" fill="${colors.fg}">${xml(title)}</text>`;
   const point = (a) => `${98 + 78 * Math.sin(a)} ${128 - 78 * Math.cos(a)}`;
   let angle = 0;
   slices.forEach(([, name, value], i) => {
@@ -75,8 +101,8 @@ function pie(src) {
       y = 128 + (i - (slices.length - 1) / 2) * 23;
     if (ratio === 1) body += `<circle cx="98" cy="128" r="78" fill="${palette[i]}"/>`;
     else if (ratio)
-      body += `<path d="M98 128 L${point(angle)} A78 78 0 ${ratio > 0.5 ? 1 : 0} 1 ${point(end)} Z" fill="${palette[i]}" stroke="#f8fafc"/>`;
-    body += `<circle cx="205" cy="${y}" r="5" fill="${palette[i]}"/><text x="218" y="${y + 4}" font-size="13" fill="#153668">${xml(name)}  ${value} (${(ratio * 100).toFixed(1)}%)</text>`;
+      body += `<path d="M98 128 L${point(angle)} A78 78 0 ${ratio > 0.5 ? 1 : 0} 1 ${point(end)} Z" fill="${palette[i]}" stroke="${colors.bg}"/>`;
+    body += `<circle cx="205" cy="${y}" r="5" fill="${palette[i]}"/><text x="218" y="${y + 4}" font-size="13" fill="${colors._text}">${xml(name)}  ${value} (${(ratio * 100).toFixed(1)}%)</text>`;
     angle = end;
   });
   return canvas(
@@ -97,7 +123,28 @@ function curved(line, attrs, points, tail) {
     d += ` L${bend(pts[i], pts[i - 1])} Q${pts[i]} ${bend(pts[i], pts[i + 1])}`;
   return `<path ${attrs}d="${d} L${pts.at(-1)}"${tail}>`;
 }
-export function vector(src) {
+// Scope paint changes to graphics attributes, never to label content.
+function styleFlow(svg, graph, colors) {
+  return svg.replace(/<g class="(node|edge-label)" [^>]*>[\s\S]*?<\/g>/g, (group, kind) => {
+    const id = /data-id="([^"]+)"/.exec(group)?.[1];
+    const shape = /data-shape="([^"]+)"/.exec(group)?.[1];
+    if (kind === 'edge-label') return group.replace('rx="2" ry="2"', 'rx="14" ry="14"');
+    const style = graph.nodeStyles.get(id) ?? (graph.classAssignments.has(id) ? {} : undefined);
+    const paint = nodePalette(shape, style, colors);
+    group = group
+      .replaceAll('rx="0" ry="0"', 'rx="11" ry="11"')
+      .replace('stroke-width="0.75"', 'stroke-width="1"');
+    if (!paint) return group;
+    const [fill, stroke, text] = paint;
+    return group.replace(/<(rect|ellipse|circle|polygon|path|text)\b[^>]*>/g, (tag, element) => {
+      if (element === 'text') return tag.replace(/ fill="[^"]+"/, ` fill="${text}"`);
+      return tag
+        .replace(/ fill="(?!none")[^"]+"/, ` fill="${fill}"`)
+        .replace(/ stroke="[^"]+"/, ` stroke="${stroke}"`);
+    });
+  });
+}
+export function vector(src, colors = appearance('light')) {
   // Only render generated, self-contained vector primitives. No user SVGs, resources or CSS.
   if (
     src.length > 6000 ||
@@ -106,8 +153,8 @@ export function vector(src) {
   )
     return;
   const kind = src.trim().split(/[\s;]/)[0];
-  let svg;
-  if (kind === 'pie') svg = pie(src.trim());
+  let svg, flow;
+  if (kind === 'pie') svg = pie(src.trim(), colors);
   else {
     if (
       !/^(?:graph|flowchart|sequenceDiagram|stateDiagram(?:-v2)?|classDiagram|erDiagram|xychart(?:-beta)?)$/.test(
@@ -132,10 +179,15 @@ export function vector(src) {
         list.every((n) => n.shape === 'rectangle' && !n.caption) &&
         !/(?:style|classDef|linkStyle)\s|:::/.test(src)
       )
-        svg = workflow(list);
+        return workflow(list, colors);
+      flow = graph;
     }
-    svg ??= renderMermaidSVG(src, { padding: 14, nodeSpacing: 24, layerSpacing: 32, font });
+    svg ??= renderMermaidSVG(src, { padding: 9, nodeSpacing: 34, layerSpacing: 22, font });
+    if (flow) svg = styleFlow(svg, flow, colors);
   }
+  return finishVector(svg, colors, flow);
+}
+function finishVector(svg, colors, flow) {
   if (!svg) return;
   svg = svg
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
@@ -151,16 +203,54 @@ export function vector(src) {
     return;
   const match = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
   if (!match || !match.slice(1).every((n) => +n > 0 && +n <= 12000)) return;
-  return { svg, width: +match[1], height: +match[2] };
-}
-export function raster(v, maxWidth, maxHeight) {
-  if (!fonts.length) throw Error('Microsoft YaHei not found');
-  const scale = Math.min(1.6, maxWidth / v.width, maxHeight / v.height, 1280 / v.width, 960 / v.height);
-  if (scale < 0.8) return;
-  const target = Math.floor(v.width * scale);
-  const renderer = new Resvg(v.svg, {
-    font: { fontFiles: fonts, loadSystemFonts: false, defaultFontFamily: font },
+  return {
+    svg,
+    width: +match[1],
+    height: +match[2],
     background: colors.bg,
+    flow: !!flow && !/<(?:circle|ellipse)\b/.test(svg),
+  };
+}
+// Widen tall flowcharts into unused columns, not their text. The inverse
+// transform keeps glyphs proportional; the extra space buys larger labels.
+function fitFlow(v, stretch) {
+  const w = v.width * stretch;
+  const markup = v.svg.replace(/<text\b[^>]+>/g, (tag) => {
+    const anchor = /\bx="([\d.-]+)"/.exec(tag);
+    if (!anchor || tag.includes('transform=')) return tag;
+    const x = Number(anchor[1]);
+    const gain = Math.min(1.36, stretch);
+    return tag
+      .replace(
+        '<text ',
+        `<text transform="translate(${x} 0) scale(${1 / stretch} 1) translate(${-x} 0)" `,
+      )
+      .replace(/font-size="([\d.]+)"/, (_, n) => `font-size="${n * gain}"`)
+      .replace(/dy="([\d.-]+)"/, (_, n) => `dy="${n * gain}"`);
+  });
+  return markup
+    .replace(
+      /<svg [^>]+>/,
+      `<svg xmlns="http://www.w3.org/2000/svg" font-family="${font}" viewBox="0 0 ${w} ${v.height}" width="${w}" height="${v.height}"><g transform="scale(${stretch} 1)">`,
+    )
+    .replace('</svg>', '</g></svg>');
+}
+export function raster(v, maxWidth, maxHeight, zoom = 1) {
+  if (!fonts.length) throw Error('Microsoft YaHei not found');
+  const limit = Math.min(1440, maxWidth);
+  const height = Math.min(1120, maxHeight);
+  if (v.layout) {
+    v = v.layout(limit, height, zoom);
+    if (!v) return;
+  }
+  const scale = Math.min(2 * zoom, limit / v.width, height / v.height);
+  if (scale < 0.8) return;
+  const stretch =
+    v.flow && v.height > v.width ? Math.max(1, Math.min(1.52, limit / (v.width * scale))) : 1;
+  const target = Math.floor(Math.min(limit, v.width * scale * stretch) + 1e-7);
+  const renderer = new Resvg(stretch > 1 ? fitFlow(v, stretch) : v.svg, {
+    font: { fontFiles: fonts, loadSystemFonts: false, defaultFontFamily: font },
+    background: v.background,
     fitTo: { mode: 'width', value: target },
   });
   const image = renderer.render();

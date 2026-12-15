@@ -87,6 +87,13 @@ export class MarkdownStream {
       this.block = { kind: render ? 'mermaid' : 'literal', mark: start[1], raw: render ? raw : '' };
       return prefix + (render ? '' : raw);
     }
+    if (this.cfg.heading) {
+      const title = /^ {0,3}(#{1,6})[ \t]+(.+)$/.exec(s);
+      if (title) {
+        const label = title[2].replace(/[ \t]+#+[ \t]*$/, '').trim();
+        if (label) return prefix + this.cfg.heading(title[1].length, label) + raw.slice(s.length);
+      }
+    }
     if (this.cfg.alerts && alertStart.test(s)) {
       this.block = { kind: 'alert', raw };
       return prefix;
@@ -125,6 +132,7 @@ export class MarkdownStream {
       }
       if (
         !this.block &&
+        !(this.cfg.heading && /^ {0,3}#{1,6}(?:[ \t]|$)/.test(raw)) &&
         !/^ {0,3}(?:[`~>|]|\s*$)/.test(raw) &&
         (this.paragraph ||
           this.cfg.tables === 'off' ||

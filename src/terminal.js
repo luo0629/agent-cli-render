@@ -155,7 +155,7 @@ export function startTerminal(exe, args, env, pictures) {
         const display = part.replace(/~([\da-f]{10})\.\d\d~/g, (text, id) =>
           pictures.byId.has(id) ? ' '.repeat(text.length) : text,
         );
-        output.write(display + layer);
+        output.write((pictures.headings?.paint(display) ?? display) + layer);
         schedule();
       });
     }

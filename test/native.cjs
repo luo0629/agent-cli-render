@@ -236,6 +236,7 @@ enabled = false
     ]);
     verify(resumed);
     console.log('PASS resume --last');
+    delete env.NO_COLOR;
     env.WT_SESSION = 'test-terminal';
     env.TERM = 'dumb'; // Inherited by Windows Terminal when launched from a noninteractive host.
     fs.writeFileSync(env.CODEX_RENDER_CONFIG, JSON.stringify({ graphics: 'auto' }));
@@ -245,6 +246,9 @@ enabled = false
       const vt = fs.readFileSync(path.join(home, label + '.vt'), 'utf8');
       const images = [...vt.matchAll(/\x1bP0;1;q([\s\S]*?)\x1b\\/g)];
       assert.match(inline, /课件中心/);
+      assert.match(inline, /▌ 课件发布与审核/);
+      assert.match(inline, /▎ 服务状态/);
+      assert.match(vt, /\x1b\[1;38;2;\d+;\d+;\d+m[▌▎]/);
       assert.match(inline, /input-alive/);
       assert.doesNotMatch(inline, /~[a-f0-9]{10}\.\d{2}~|flowchart LR/);
       const sizes = new Set();

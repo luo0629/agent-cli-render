@@ -1,11 +1,13 @@
 #!/usr/bin/env node
+import { appearance, Headings } from '../src/appearance.js';
 import { readFileSync } from 'node:fs';
 import { configPath, initConfig, loadConfig, validate } from '../src/config.js';
 import { findCodex, interactive, native, bridge, version } from '../src/bridge.js';
 import { profilePath, manageProfile } from '../src/profile.js';
 import { render } from '../src/stream.js';
-const help = `codex-render 0.3.1  •  非官方 Codex CLI 终端增强工具
+const help = `codex-render 0.4.1  •  非官方 Codex CLI 终端增强工具
   codex-render [--graphics auto|sixel|off] [--no-alt-screen] ["提示词"]
+  codex-render [--theme auto|dark|light] [--scale 0.75..1.5]
   codex-render resume [--last | 会话 ID]
   codex-render preview [文件.md | -] [--width 80]    离线预览，- 为标准输入
   codex-render graphics-test                       本地 Sixel 图形测试（无需登录）
@@ -20,13 +22,28 @@ async function graphics(cfg, preview = false) {
   if (!process.stdout.isTTY) return { reason: '输出不是交互终端' };
   try {
     const { detect, Pictures } = await import('../src/graphics.js');
-    const { cell, reason } = await detect(cfg.graphics);
+    const { cell, background, reason } = await detect(
+      cfg.graphics,
+      process.stdin,
+      process.stdout,
+      process.env,
+      cfg.theme,
+    );
     if (!cell) return { reason };
-    const pictures = new Pictures(cell, process.stdout);
-    const status = `Sixel ${cell.width}x${cell.height}（${reason}）`;
+    const pictures = new Pictures(cell, process.stdout, {
+      theme: cfg.theme,
+      scale: cfg.scale,
+      width: cfg.width,
+      background,
+    });
+    const status = `Sixel ${cell.width}x${cell.height}（${reason} · ${pictures.theme.name}）`;
     if (preview) return { pictures, status };
     const { startTerminal } = await import('../src/terminal.js');
     cfg.picture = pictures.picture;
+    if (cfg.headings) {
+      pictures.headings = new Headings(pictures.theme);
+      cfg.heading = pictures.headings.native;
+    }
     return { terminal: (exe, args, env) => startTerminal(exe, args, env, pictures) };
   } catch (e) {
     if (!preview) console.error('Sixel unavailable: ' + e.message);
@@ -34,21 +51,24 @@ async function graphics(cfg, preview = false) {
   }
 }
 async function main(args) {
-  let mode;
-  if (args[0] === '--graphics') {
-    mode = args[1];
-    validate({ graphics: mode });
-    args = args.slice(2);
+  const overrides = {};
+  const options = ['--graphics', '--theme', '--scale'];
+  function take(params, i) {
+    const [option, value] = params.splice(i, 2);
+    const key = option.slice(2);
+    overrides[key] = key === 'scale' ? Number(value) : value;
+    validate(overrides);
   }
+  while (options.includes(args[0])) take(args, 0);
   const [cmd, action, ...rest] = args;
   const integration = cmd === '--as-codex';
   if (!integration) {
     if (['-h', '--help'].includes(cmd)) return console.log(help);
-    if (cmd === '--version') return console.log('codex-render 0.3.1');
+    if (cmd === '--version') return console.log('codex-render 0.4.1');
     if (cmd === '--check') {
       const exe = findCodex();
       const cfg = loadConfig();
-      const { status, reason } = await graphics({ ...cfg, graphics: mode ?? cfg.graphics }, true);
+      const { status, reason } = await graphics({ ...cfg, ...overrides }, true);
       console.log(
         `${exe}\n${version(exe)}\nNode ${process.version} · ${process.platform} ${process.arch}\nConfig: ${configPath()}\nGraphics: ${status ?? `text（${reason}）`}`,
       );
@@ -70,13 +90,11 @@ async function main(args) {
     if (cmd === 'preview' || cmd === 'graphics-test') {
       const params = args.slice(1);
       const cfg = loadConfig();
-      const g = params.indexOf('--graphics');
-      if (g >= 0) {
-        mode = params[g + 1];
-        validate({ graphics: mode });
-        params.splice(g, 2);
+      for (let i = 0; i < params.length; ) {
+        if (options.includes(params[i])) take(params, i);
+        else i++;
       }
-      cfg.graphics = mode ?? cfg.graphics;
+      Object.assign(cfg, overrides);
       const wi = params.indexOf('--width');
       if (wi >= 0) {
         cfg.width = Number(params[wi + 1]);
@@ -96,15 +114,18 @@ async function main(args) {
       );
       const { pictures: images, status, reason } = await graphics(cfg, true);
       if (images) cfg.picture = images.picture;
-      const out = render(input, cfg).replace(/^```text\n([\s\S]*?)\n```(?=\r?$)/gm, '$1');
+      if (cfg.headings && process.stdout.isTTY)
+        cfg.heading = new Headings(images?.theme ?? appearance(cfg.theme)).preview;
+      // Remove user control bytes before adding our own color and graphics sequences.
+      const clean = input.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
+      const out = render(clean, cfg).replace(/^```text\n([\s\S]*?)\n```(?=\r?$)/gm, '$1');
       if (cmd === 'graphics-test')
         console.log(
           images?.byId.size
             ? status
             : `字符模式：${reason ?? '图形无法绘制，请检查窗口大小和微软雅黑字体'}`,
         );
-      const safe = out.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
-      process.stdout.write(images ? images.preview(safe) : safe);
+      process.stdout.write(images ? images.preview(out) : out);
       return;
     }
   }
@@ -120,7 +141,7 @@ async function main(args) {
     return native(exe, args);
   }
   if (!cfg.enabled) return native(exe, args);
-  cfg.graphics = mode ?? cfg.graphics;
+  Object.assign(cfg, overrides);
   const { terminal } = await graphics(cfg);
   bridge(exe, args, cfg, terminal);
 }

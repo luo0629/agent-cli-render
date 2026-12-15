@@ -8,6 +8,7 @@ import { validate, defaults } from '../src/config.js';
 import { render, MarkdownStream } from '../src/stream.js';
 import { vector, raster, encode } from '../src/art.js';
 import { candidate, capabilities, detect, Pictures, wtCell } from '../src/graphics.js';
+import { appearance, backgroundOf, Headings } from '../src/appearance.js';
 import { Overlay, frameParts } from '../src/terminal.js';
 const sample = (name) =>
   readFileSync(new URL(`../examples/${name}.md`, import.meta.url), 'utf8').replaceAll('\r', '');
@@ -42,7 +43,7 @@ async function probe(env, ...chunks) {
   const output = {
     isTTY: true,
     write(query) {
-      assert.equal(query, '\x1b[c\x1b[16t');
+      assert.equal(query, '\x1b]11;?\x1b\\\x1b[c\x1b[16t');
       for (const chunk of chunks) input.write(Buffer.from(chunk));
     },
   };
@@ -152,6 +153,49 @@ test('long Chinese chain, sequence, subgraph and pie are rendered as four images
   }
 });
 
+test('LR chains wrap left to right at terminal width, retaining every label and edge', () => {
+  const code = sample('horizontal').split('```')[1].slice('mermaid\n'.length).trim();
+  const chain = vector(code);
+  const labels = [...code.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]);
+  for (const [maxWidth, zoom, expected] of [
+    [1440, 1, 10],
+    [800, 1, 5],
+    [560, 1, 4],
+    [1120, 0.85, 10],
+    [960, 0.75, 5],
+  ]) {
+    const { svg } = chain.layout(maxWidth, 575, zoom);
+    const boxes = [...svg.matchAll(/<rect x="([\d.]+)" y="([\d.]+)"/g)];
+    assert.equal(boxes.length, labels.length);
+    assert.equal(svg.match(/<path /g).length, labels.length - 1);
+    assert.equal(boxes.filter((m) => m[2] === boxes[0][2]).length, expected);
+    for (const [i, m] of boxes.entries()) {
+      if (i % expected) assert.ok(+m[1] > +boxes[i - 1][1]);
+      else assert.equal(m[1], boxes[0][1]);
+      const node = svg.slice(m.index, boxes[i + 1]?.index);
+      assert.equal(
+        [...node.matchAll(/<text [^>]*>([^<]*)<\/text>/g)].map((t) => t[1]).join(''),
+        labels[i],
+      );
+    }
+    const image = raster(chain, maxWidth, 575, zoom);
+    assert.ok(image.width <= maxWidth && image.height <= 575);
+  }
+  assert.equal(vector(code.replace('LR', 'TD')).layout, undefined);
+  assert.equal(vector(code + '\nB --> K[分支]').layout, undefined);
+});
+
+test('an existing LR picture reflows when more columns become available', () => {
+  const screen = { columns: 88, rows: 34 };
+  const p = new Pictures(wtCell, screen);
+  render(sample('horizontal'), { ...defaults, picture: p.picture });
+  const item = [...p.byId.values()][0];
+  const before = decode(p.band(item, 80, 0, item.rows));
+  screen.columns = 152;
+  const after = decode(p.band(item, 144, 0, item.rows));
+  assert.ok(after.width > before.width && after.height < before.height / 2);
+});
+
 test('paint only visible rows, preserve input cursor, skip unchanged frames and split before scroll', async () => {
   const p = new Pictures(wtCell, screen);
   const block = p.picture(src, 80);
@@ -175,4 +219,63 @@ test('paint only visible rows, preserve input cursor, skip unchanged frames and 
   assert.deepEqual(frameParts(last + 'next', p, 44), [last, 'next']);
   assert.deepEqual(frameParts(last.slice(4) + 'next', p, 44, last.slice(0, 4)), [last.slice(4), 'next']);
   term.dispose();
+});
+
+test('OSC 11 colors: split replies, both terminators, forced themes, no input leakage', async () => {
+  const st = '\x1b]11;rgb:ffff/8080/0000\x1b\\';
+  assert.equal(backgroundOf(st), '#ff8000');
+  assert.equal(backgroundOf('\x1b]11;rgb:c/c/c\x07'), '#cccccc');
+  const result = await probe({}, wtDA, '\x1b[6;20;10t', 'abc', st.slice(0, 10), st.slice(10));
+  assert.equal(result.background, '#ff8000');
+  assert.equal(result.rest, 'abc');
+  assert.equal(appearance('auto', '#101725').bg, '#101725');
+  assert.equal(appearance('auto', '#f9f9ff').name, 'light');
+  assert.equal(appearance('auto', null, { COLORFGBG: '0;15' }).name, 'light');
+  assert.equal(appearance('dark', '#ffffff').name, 'dark');
+  assert.equal(appearance('light', '#000000').name, 'light');
+  assert.throws(() => validate({ theme: 'pink' }));
+  for (const scale of [0, 0.5, 1.6, '1', NaN]) assert.throws(() => validate({ scale }));
+});
+
+test('theme affects real pixels; tall diagrams use extra width, smaller terminals stay bounded', () => {
+  const dark = vector(src, appearance('auto', '#0d1014'));
+  const light = vector(src, appearance('light'));
+  assert.notEqual(dark.svg, light.svg);
+  assert.doesNotMatch(dark.svg, /fill="#fee2e2"/);
+  assert.match(light.svg, /fill="#fee2e2"/);
+  assert.match(dark.svg, /rx="14"/);
+  const image = raster(dark, 660, 575);
+  assert.ok(image.width > 570 && image.width <= 660 && image.height <= 575);
+  assert.deepEqual([...image.pixels.subarray(0, 4)], [13, 16, 20, 255]);
+  const small = raster(light, 340, 395);
+  assert.ok(small.width <= 340 && small.height <= 395);
+  assert.deepEqual([...small.pixels.subarray(0, 4)], [255, 255, 255, 255]);
+  const v = vector('graph LR\nA[开始] --> B[结束]');
+  assert.ok(raster(v, 980, 950, 0.8).width < raster(v, 980, 950, 1.2).width);
+});
+
+test('headings are stream-safe, colored only on output, and leave code untouched', () => {
+  const h = new Headings(appearance('dark'), true);
+  const input =
+    '# 登录流程\r\n说明\n## **步骤** ##\n```sh\n# comment\n```\n~~~\n## example\n~~~\n### 最后';
+  const cfg = { ...defaults, heading: h.native };
+  const out = render(input, cfg);
+  const stream = new MarkdownStream(cfg);
+  assert.equal([...input].map((c) => stream.feed(c)).join('') + stream.feed('', true), out);
+  assert.match(out, /^\*\*▌ 登录流程\*\*\r\n说明\n\*\*▎ 步骤\*\*/);
+  assert.match(out, /# comment\n```\n~~~\n## example/);
+  assert.doesNotMatch(out, /\x1b/);
+  assert.match(h.paint('\x1b[1m▌ 登录流程\x1b[m'), /^\x1b\[1;38;2;/);
+  assert.equal(h.paint('\x1b[1m▌ unknown\x1b[m'), '\x1b[1m▌ unknown\x1b[m');
+  assert.match(render(input, { ...defaults, heading: h.preview }), /^\x1b\[1;38;2;.*▌ 登录流程\x1b\[0m/);
+  assert.equal(new Headings(appearance('light'), false).preview(2, '说明'), '▎ 说明');
+});
+
+test('preview uses exactly the reserved rows and keeps adjacent text on its own line', () => {
+  const p = new Pictures(wtCell, { columns: 74, rows: 34 });
+  const block = p.picture(src, 66).split('\n').slice(1, -1).join('\r\n');
+  const item = [...p.byId.values()][0];
+  const preview = p.preview(`标题\r\n\r\n${block}\r\n\r\n说明\r\n`);
+  assert.ok(preview.startsWith('标题\r\n' + '\r\n'.repeat(item.rows) + `\x1b7\x1b[${item.rows}A`));
+  assert.ok(preview.endsWith('\x1b8说明\r\n'));
 });

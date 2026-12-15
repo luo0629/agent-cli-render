@@ -90,6 +90,7 @@ export function bridge(exe, args, cfg, terminal) {
         tui = terminal(exe, params, env);
       } catch (e) {
         delete cfg.picture;
+        delete cfg.heading;
         console.error('Sixel unavailable: ' + e.message);
       }
     }
