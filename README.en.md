@@ -1,124 +1,120 @@
-<div align="center">
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.svg">
+    <img src="docs/hero.svg" width="332" alt="Codex Render">
+  </picture>
+</p>
 
-<img src="docs/hero.svg" alt="" width="840">
+<p align="center">Read Mermaid diagrams, aligned tables, and callouts right in Codex CLI without switching windows.</p>
 
-<p><strong>Render Mermaid diagrams, aligned tables, and callouts inline in Codex CLI</strong></p>
-
-<p>
-  <a href="README.md">简体中文</a> · <strong>English</strong>
-  &nbsp;&nbsp;/&nbsp;&nbsp;
-  <a href="#how-it-works">How It Works</a> · <a href="#quick-start">Quick Start</a> · <a href="#common-commands">Commands</a> · <a href="#configuration">Configuration</a>
+<p align="center">
+  <a href="README.md">简体中文</a> &nbsp;·&nbsp; English
 </p>
 
 <br>
 
-<img src="docs/preview-en.png" alt="" width="780">
-
-</div>
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/compare-en-dark-narrow.png">
+    <source media="(max-width: 600px)" srcset="docs/compare-en-light-narrow.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/compare-en-dark.png">
+    <img src="docs/compare-en-light.png" width="868" alt="Mermaid source beside its Codex CLI Sixel terminal output">
+  </picture>
+</p>
 
 <br>
-
-**Codex Render** is an unofficial local display adapter for Windows. Keep your native prompt, approvals, scrolling, and session history—it only enhances how assistant replies appear, without patching the official executable, opening a second window, or making extra model calls.
-
-## How It Works
-
-<p align="center">
-  <img src="docs/pipeline.svg" alt="" width="840">
-</p>
-
-- **Inline Sixel Graphics** — Renders Mermaid flowcharts, sequence, class, ER, state, XY, and pie diagrams directly inside the terminal, adapting automatically to light/dark themes and window dimensions.
-- **Clear Complex Flows** — Refines multi-branch and retry layouts using capsules, rounded rectangles, diamonds, and edge labels, with smooth tiled scrolling for tall charts.
-- **Aligned Tables & Callouts** — Aligns CJK, Latin, and emoji columns by true terminal display width, falls back to stacked cards on narrow screens, and styles headings and GitHub-style alerts.
-- **Local & Non-Invasive** — Processes assistant replies strictly in local memory without altering the official CLI binary or sending data externally. Switch back anytime with `--native`.
-
-<br>
-
-<p align="center">
-  <a href="docs/login-flow.png"><img src="docs/login-flow.png" alt="" width="520"></a>
-  <br>
-  <sub>Sixel rendering of a multi-branch login flow with retry paths (click to enlarge)</sub>
-</p>
-
-<p align="center">
-  <img src="docs/divider.svg" alt="" width="840">
-</p>
 
 ## Quick Start
 
 > [!NOTE]
-> Requirements: Windows x64 · PowerShell · Node.js ≥ 22.12 · Official `@openai/codex` CLI (installed via npm) · Windows Terminal with Sixel support (Microsoft YaHei font recommended)
-
-### Install & Run
+> **Requirements**: Windows x64 · PowerShell · Node.js ≥ 22.12 · npm `@openai/codex`. Inline graphics require Windows Terminal with Sixel support and Microsoft YaHei.
 
 ```powershell
 npm install -g codex-render
-codex-render --check          # Verify environment and terminal graphics support
 codex-render graphics-test    # Test inline Sixel rendering offline
 codex-render                  # Start a Codex session
 ```
 
+> [!TIP]
+> Seeing text boxes instead of graphics? Run `codex-render --check` to verify Sixel support.
+
 ### Launch Directly with `codex` (Optional)
 
-If you prefer running `codex` instead of `codex-render`, run `enable` once in your PowerShell:
+Add a removable PowerShell wrapper so you can reopen the terminal and run `codex` directly (backs up your existing profile without modifying the official binary):
 
 ```powershell
 codex-render enable --profile-file $PROFILE.CurrentUserAllHosts
 ```
 
-Open a new PowerShell window, then run `codex` or `codex resume --last` directly to start with rendering enabled. Your existing profile is backed up first, and the official binary is never modified.
-
-To disable integration or uninstall later:
+To remove the wrapper or uninstall:
 
 ```powershell
 codex-render disable --profile-file $PROFILE.CurrentUserAllHosts
 npm uninstall -g codex-render
 ```
 
-### Run from Source
+## Examples
 
-```powershell
-git clone https://github.com/luo0629/codex-render.git
-cd codex-render
-npm ci --ignore-scripts --no-audit --no-fund
-node .\bin\codex-render.js
-```
+### Order Fulfillment · Horizontal Flow, Table, and Callout
+
+Tables align CJK, Latin, and emoji columns by true terminal width, and automatically switch to stacked field cards in narrow panes. ([Source](examples/showcase.en.md))
+
+<p align="center">
+  <img src="docs/preview-en.png" width="780" alt="">
+</p>
+
+### Sign-In Flow · Decisions, Retries, and Long Diagram Scrolling
+
+Reads cleanly from top to bottom with distinct capsules, step rectangles, and decision diamonds. Tall diagrams render smoothly in visible sections. ([Source](examples/branches.md))
+
+<p align="center">
+  <a href="docs/login-flow.png"><img src="docs/login-flow.png" width="580" alt=""></a>
+</p>
+
+> Graphics mode supports common flowcharts, sequence, class, ER, state, XY, and simple pie diagrams. Gantt charts and mind maps render as structured text.
 
 ## Common Commands
 
 | Task | Command |
 | :--- | :--- |
 | Re-render the last session | `codex-render resume --last` |
-| Force dark theme and scale diagrams | `codex-render --theme dark --scale 0.9` |
 | Preview a local Markdown file offline | `codex-render preview .\design.md` |
-| Use text and table enhancements only | `codex-render --graphics off` |
-| Inspect original messages in native CLI | `codex-render --native resume --last` |
+| Scale diagrams to 90% | `codex-render --scale 0.9` |
+| Force light / dark theme | `codex-render --theme light` |
+| Keep text formatting without graphics | `codex-render --graphics off` |
+| View original source in official CLI | `codex-render --native resume --last` |
 
 ## Configuration
 
-Run `codex-render config init` to create `%USERPROFILE%\.codex-render\config.json` (or override via `CODEX_RENDER_CONFIG`), and `codex-render config` to inspect active settings:
+Run `codex-render config init` to create `%USERPROFILE%\.codex-render\config.json` (or override with `CODEX_RENDER_CONFIG`), and `codex-render config` to inspect active settings:
 
 ```json
 {
-  "graphics": "auto",
   "theme": "auto",
-  "scale": 0.95,
+  "scale": 0.9,
   "tables": "grid"
 }
 ```
 
 | Setting | Default | Options |
 | :--- | :--- | :--- |
-| `graphics` | `auto` | `auto` (negotiate Sixel), `sixel` (force), `off` |
-| `theme` | `auto` | `auto` (match terminal background), `dark`, `light` |
-| `scale` | `1` | `0.75`–`1.5` (scales diagrams without changing terminal font size) |
-| `tables` | `auto` | `auto`, `grid` (aligned columns), `stack` (cards), `off` |
-| `mermaid` | `auto` | `auto`, `compact` (ASCII/Unicode), `native`, `off` |
-| `headings` / `alerts` | `true` | `false` to disable individually |
+| `graphics` | `auto` | `auto` (detect), `sixel` (force), `off` |
+| `theme` | `auto` | `auto` (match terminal), `dark`, `light` |
+| `scale` | `1` | `0.75`–`1.5`, diagrams only |
+| `tables` | `auto` | `auto`, `grid`, `stack`, `off` |
+| `mermaid` | `auto` | `auto` (enables graphics), `compact`, `native`, `off` |
+| `headings` / `alerts` | `true` | Set either to `false` to disable |
 
-<br>
+## How It Works
+
+Codex Render is an unofficial local display adapter for Windows. It processes a copy of assistant replies strictly in memory and renders diagrams inside the same terminal. Input, approvals, and session history remain managed by the official CLI, with zero binary patching and no extra model requests.
 
 <p align="center">
-  <img src="docs/divider.svg" alt="" width="840">
+  <img src="docs/pipeline.svg" width="840" alt="">
+</p>
+
+<p align="center">
+  <img src="docs/divider.svg" width="840" alt="">
 </p>
 
 <p align="center">
