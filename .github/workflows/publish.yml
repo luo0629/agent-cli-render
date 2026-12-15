@@ -1,11 +1,12 @@
 name: Verify and publish npm package
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
-  release:
-    types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,6 +15,9 @@ jobs:
   verify:
     runs-on: windows-latest
     timeout-minutes: 15
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      should_publish: ${{ steps.check.outputs.should_publish }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -22,15 +26,43 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Check package identity and release version
+      - name: Check package identity and publish eligibility
+        id: check
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          NPM_PUBLISH_ENABLED: ${{ vars.NPM_PUBLISH_ENABLED }}
         run: |
           $pkg = Get-Content package.json -Raw | ConvertFrom-Json
           if ($pkg.name -cne 'codex-render' -or $pkg.private) { throw 'Unexpected package identity' }
-          if ($env:GITHUB_EVENT_NAME -eq 'release' -and $env:RELEASE_TAG -cne "v$($pkg.version)") {
-            throw 'Release tag must be v followed by the exact package version'
+          $version = $pkg.version
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw 'Tag must be v followed by the exact package version'
           }
+          $isStable = $version -match '^[0-9]+\.[0-9]+\.[0-9]+$'
+          $isPublishTrigger = (
+            ($env:GITHUB_EVENT_NAME -eq 'push' -and ($env:GITHUB_REF -eq 'refs/heads/main' -or $env:GITHUB_REF_TYPE -eq 'tag')) -or
+            ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')
+          )
+          $alreadyPublished = $false
+          if ($isStable -and $isPublishTrigger) {
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            $existing = npm view "codex-render@$version" version --registry=https://registry.npmjs.org/ 2>$null
+            $viewExit = $LASTEXITCODE
+            $ErrorActionPreference = $prevEap
+            if ($viewExit -eq 0 -and (($existing -join '').Trim() -eq $version)) {
+              $alreadyPublished = $true
+            }
+          }
+          $shouldPublish = (
+            $env:GITHUB_REPOSITORY -eq 'luo0629/codex-render' -and
+            $env:NPM_PUBLISH_ENABLED -eq 'true' -and
+            $isStable -and
+            $isPublishTrigger -and
+            -not $alreadyPublished
+          )
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "should_publish=$($shouldPublish.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Version: $version | alreadyPublished: $alreadyPublished | shouldPublish: $shouldPublish"
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test on Windows
         run: |
@@ -41,11 +73,15 @@ jobs:
             node --test test/unit.test.js
           }
       - name: Pack and check the installable archive
+        env:
+          SHOULD_PUBLISH: ${{ steps.check.outputs.should_publish }}
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           npm pack --ignore-scripts --pack-destination dist
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $file = (Get-Item dist/*.tgz).FullName
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          "$hash  $(Split-Path $file -Leaf)" | Set-Content -Encoding ascii "$file.sha256"
           $dest = Join-Path $env:RUNNER_TEMP 'codex-render-test'
           npm install -g --prefix $dest --offline --ignore-scripts --no-audit --no-fund $file
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -53,38 +89,75 @@ jobs:
           if ((& "$dest\codex-render.cmd" --version) -cne "codex-render $version") { throw 'Unexpected CLI version' }
           & "$dest\codex-render.cmd" preview examples/showcase.en.md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm publish $file --ignore-scripts --access public --dry-run
+          if ($env:SHOULD_PUBLISH -eq 'true') {
+            npm publish $file --ignore-scripts --access public --dry-run
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: windows-package
-          path: dist/*.tgz
+          path: dist/*
           if-no-files-found: error
           retention-days: 7
 
   publish:
     needs: verify
-    if: >-
-      github.repository == 'luo0629/codex-render' &&
-      github.event_name == 'release' && !github.event.release.prerelease &&
-      vars.NPM_PUBLISH_ENABLED == 'true'
+    if: needs.verify.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write
       id-token: write
-    concurrency: npm-${{ github.ref }}
+    concurrency:
+      group: npm-codex-render-${{ needs.verify.outputs.version }}
+      cancel-in-progress: false
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Ensure npm supports OIDC trusted publishing
+        run: npm install -g npm@latest && npm --version
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: windows-package
           path: dist
       - name: Publish the verified tarball via npm trusted publishing
         shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          npm publish "dist/codex-render-${GITHUB_REF_NAME#v}.tgz" --access public --ignore-scripts --provenance --registry=https://registry.npmjs.org/
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          npm publish "dist/codex-render-${VERSION}.tgz" --access public --ignore-scripts --provenance --registry=https://registry.npmjs.org/
+      - name: Create GitHub Release with attached archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          TGZ="dist/codex-render-${VERSION}.tgz"
+          SHA="dist/codex-render-${VERSION}.tgz.sha256"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; skipping creation."
+            exit 0
+          fi
+          if [ -f ".github/releases/${TAG}.md" ]; then
+            gh release create "$TAG" "$TGZ" "$SHA" \
+              --target "$TARGET_SHA" \
+              --title "$TAG" \
+              --notes-file ".github/releases/${TAG}.md" \
+              --latest
+          else
+            gh release create "$TAG" "$TGZ" "$SHA" \
+              --target "$TARGET_SHA" \
+              --title "$TAG" \
+              --generate-notes \
+              --latest
+          fi

@@ -30,9 +30,9 @@ npm view codex-render@0.4.4 version dist.integrity
 
 再到 GitHub 仓库 **Settings → Secrets and variables → Actions → Variables**，新增仓库变量 `NPM_PUBLISH_ENABLED`，值为 `true`。不要把 npm 登录令牌、验证码或 `.npmrc` 放进仓库。
 
-- 先更新版本，审查并合并代码。为目标提交准备 `vX.Y.Z` Release，标签必须匹配包版本。先用手动验证，再公开稳定版 Release。
-- PR 和手动运行只能验证。草稿不会发布；预发布版不上传 npm。仅当开关已开启并公开正式 Release，发布任务才会用 OIDC 上传 Windows 验证过的安装包。关闭开关可暂停后续上传。
-- 如果某个版本已手动上传，不要再次触发该版本的自动发布。查看 Actions 日志，并使用 `npm view codex-render@版本号 dist.integrity` 核对。
+- 常规更新代码提交到 `main` 且未提升 `package.json` 版本号时，工作流仅运行测试与打包校验，不会重复发布。
+- 需要发新版本时，更新 `package.json`（及 `package-lock.json`）中的正式版本号（`X.Y.Z`）并推送到 `main`（或推送匹配版本的 `vX.Y.Z` 标签）。工作流检测到该版本尚未在 npm 发布且 `NPM_PUBLISH_ENABLED=true` 时，会自动在 Windows 上打包验证，通过 OIDC 发布到 npm，并自动创建带 `.tgz` 和 `.sha256` 附件的 GitHub Release（若存在 `.github/releases/vX.Y.Z.md` 会优先采用，否则自动生成 Release Notes）。
+- 关闭 `NPM_PUBLISH_ENABLED` 可暂停自动上传。
 
 **English:** Test the complete suite on Windows with Microsoft YaHei before release. Run the workflow manually for a validation-only build. Publish the first reviewed archive manually with the switch **off**, then configure the npm trusted publisher above and set the GitHub repository variable `NPM_PUBLISH_ENABLED=true`. Only a published stable release with a matching `vX.Y.Z` tag can upload the tested archive. No long-lived npm token is needed.
 
