@@ -1,0 +1,90 @@
+name: Verify and publish npm package
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check package identity and release version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          if ($pkg.name -cne 'codex-render' -or $pkg.private) { throw 'Unexpected package identity' }
+          if ($env:GITHUB_EVENT_NAME -eq 'release' -and $env:RELEASE_TAG -cne "v$($pkg.version)") {
+            throw 'Release tag must be v followed by the exact package version'
+          }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Test on Windows
+        run: |
+          if (Test-Path "$env:WINDIR\Fonts\msyh.ttc") {
+            npm test
+          } else {
+            Write-Warning 'No Microsoft YaHei on runner. Run the full graphics suite locally before releasing.'
+            node --test test/unit.test.js
+          }
+      - name: Pack and check the installable archive
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          npm pack --ignore-scripts --pack-destination dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $file = (Get-Item dist/*.tgz).FullName
+          $dest = Join-Path $env:RUNNER_TEMP 'codex-render-test'
+          npm install -g --prefix $dest --offline --ignore-scripts --no-audit --no-fund $file
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ((& "$dest\codex-render.cmd" --version) -cne "codex-render $version") { throw 'Unexpected CLI version' }
+          & "$dest\codex-render.cmd" preview examples/showcase.en.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm publish $file --ignore-scripts --access public --dry-run
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-package
+          path: dist/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: verify
+    if: >-
+      github.repository == 'luo0629/codex-render' &&
+      github.event_name == 'release' && !github.event.release.prerelease &&
+      vars.NPM_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    concurrency: npm-${{ github.ref }}
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: windows-package
+          path: dist
+      - name: Publish the verified tarball via npm trusted publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          npm publish "dist/codex-render-${GITHUB_REF_NAME#v}.tgz" --access public --ignore-scripts --provenance --registry=https://registry.npmjs.org/

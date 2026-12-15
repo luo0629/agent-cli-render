@@ -1,8 +1,14 @@
 {
-  "name": "codex-render-local",
+  "name": "codex-render",
   "version": "0.4.4",
-  "description": "An unofficial local display adapter for the native Codex CLI on Windows",
-  "private": true,
+  "description": "Render Mermaid diagrams and Markdown tables inline in Codex CLI on Windows (unofficial).",
+  "keywords": ["codex", "mermaid", "markdown", "sixel", "windows-terminal"],
+  "homepage": "https://github.com/luo0629/codex-render#readme",
+  "bugs": "https://github.com/luo0629/codex-render/issues",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "type": "module",
   "bin": {
     "codex-render": "bin/codex-render.js"
@@ -21,8 +27,10 @@
     "src/",
     "examples/",
     "README.md",
-    "test/unit.test.js",
-    "test/graphics.test.js"
+    "README.en.md",
+    "docs/*.png",
+    "docs/guide.zh-CN.md",
+    "docs/publishing.md"
   ],
   "scripts": {
     "test": "node --test test/*.test.js",
