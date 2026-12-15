@@ -48,6 +48,7 @@ jobs:
             $ErrorActionPreference = 'Continue'
             $existing = npm view "codex-render@$version" version --registry=https://registry.npmjs.org/ 2>$null
             $viewExit = $LASTEXITCODE
+            $global:LASTEXITCODE = 0
             $ErrorActionPreference = $prevEap
             if ($viewExit -eq 0 -and (($existing -join '').Trim() -eq $version)) {
               $alreadyPublished = $true
