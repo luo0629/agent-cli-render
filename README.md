@@ -105,6 +105,10 @@ Codex Render 是一个非官方的 Windows 本地显示适配器。它仅在内�
   <img src="docs/pipeline.svg" width="840" alt="">
 </p>
 
+## 社区与致谢
+
+本项目感谢 **[LINUX DO](https://linux.do/)** 社区的开放分享氛围与佬友们的反馈支持！
+
 <p align="center">
   <img src="docs/divider.svg" width="840" alt="">
 </p>

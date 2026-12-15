@@ -103,6 +103,10 @@ Codex Render is an unofficial local display adapter for Windows. It processes a 
   <img src="docs/pipeline.svg" width="840" alt="">
 </p>
 
+## Community & Acknowledgments
+
+Special thanks to the **[LINUX DO](https://linux.do/)** community for its open-source spirit, feedback, and support.
+
 <p align="center">
   <img src="docs/divider.svg" width="840" alt="">
 </p>
