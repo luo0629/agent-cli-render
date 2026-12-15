@@ -96,6 +96,8 @@ export class Pictures {
     this.scale = options.scale ?? 1;
     this.fixedWidth = options.width || 0;
     this.cell = cell;
+    // Each interior tile must end on a complete six-pixel Sixel band.
+    this.tileRows = cell.height % 2 === 0 ? 9 : 6;
     this.screen = screen;
   }
   picture = (src, columns) => {
@@ -105,10 +107,9 @@ export class Pictures {
     const v = vector(src, this.theme);
     if (!v) return;
     const { width, height } = this.cell;
-    const preferredRows = Math.round((this.screen.rows - 5) * this.scale);
-    const maxRows = Math.min(56, Math.max(20, preferredRows), this.screen.rows - 2);
+    if (this.screen.rows < 4) return;
     const maxWidth = Math.min(columns, this.screen.columns - 6) * width;
-    const image = raster(v, maxWidth, maxRows * height - 5, this.scale);
+    const image = this.fit(v, maxWidth);
     if (!image) return;
     const id = randomBytes(5).toString('hex');
     const rows = Math.ceil((image.height + 5) / height);
@@ -121,9 +122,16 @@ export class Pictures {
     this.remember(item, maxWidth, image);
     return block;
   };
+  fit(v, limit, slots = 96) {
+    // Leave space for the composer and surrounding prose. Use the same
+    // policy on first paint, cache misses and width / height changes.
+    const height = this.cell.height;
+    const viewport = Math.max(1, this.screen.rows - 6) * height * 0.7;
+    return raster(v, limit, slots * height - 5, this.scale, height, viewport);
+  }
   remember(item, limit, image) {
     // Keep only a few pixel buffers, regenerating historical images on demand.
-    const cached = { limit, image, band: null };
+    const cached = { limit, screenRows: this.screen.rows, image, bands: new Map() };
     this.cache.set(item.id, cached);
     if (this.cache.size > 6) this.cache.delete(this.cache.keys().next().value);
     return cached;
@@ -137,18 +145,21 @@ export class Pictures {
       : Math.max(item.maxWidth, (this.screen.columns - item.inset) * width);
     const limit = Math.min(expanded, cols * width);
     let cached = this.cache.get(item.id);
-    if (!cached || cached.limit !== limit) {
-      const image = raster(item.v, limit, item.rows * height - 5, this.scale);
+    if (!cached || cached.limit !== limit || cached.screenRows !== this.screen.rows) {
+      const image = this.fit(item.v, limit, item.rows);
       if (!image) return;
       cached = this.remember(item, limit, image);
     }
     const key = `${first}/${count}`;
-    if (cached.band?.key !== key) {
+    if (!cached.bands.has(key)) {
       const top = first * height;
-      const data = encode(cached.image, top, top + count * height - 5);
-      cached.band = { key, data };
+      // Sixel writes six pixels per band. Only an incomplete band could
+      // spill into the next text row. Keep full bands at interior cuts.
+      const data = encode(cached.image, top, top + Math.floor((count * height) / 6) * 6);
+      if (cached.bands.size >= 20) cached.bands.delete(cached.bands.keys().next().value);
+      cached.bands.set(key, data);
     }
-    return cached.band.data;
+    return cached.bands.get(key);
   }
   // Offline preview is linear: reserve the space before positioning the cursor.
   preview(text) {
@@ -157,8 +168,17 @@ export class Pictures {
       (s, id) => {
         const item = this.byId.get(id);
         if (!item) return s;
-        const data = this.band(item, this.screen.columns, 0, item.rows);
-        return '\r\n'.repeat(item.rows) + `\x1b7\x1b[${item.rows}A` + data + '\x1b8';
+        // Reserve one viewport at a time: cursor-up cannot reach scrollback.
+        // Align interior cuts to six rows so no source pixels are skipped.
+        const room = Math.max(1, this.screen.rows - 2);
+        const step = item.rows <= room ? room : Math.max(1, Math.floor(room / 6) * 6);
+        let result = '';
+        for (let first = 0; first < item.rows; first += step) {
+          const count = Math.min(step, item.rows - first);
+          const data = this.band(item, this.screen.columns, first, count);
+          result += '\r\n'.repeat(count) + `\x1b7\x1b[${count}A` + data + '\x1b8';
+        }
+        return result;
       },
     );
   }

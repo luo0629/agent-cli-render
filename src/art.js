@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { Resvg } from '@resvg/resvg-js';
 import sixel from 'sixel';
 import { renderMermaidSVG, parseMermaid } from 'beautiful-mermaid';
+import { retryLayout } from './flow-layout.js';
 import { pathOrder } from './diagrams.js';
 import { width, wrap } from './cells.js';
 
@@ -51,11 +52,7 @@ function workflow(list, colors) {
       const cx = x + box / 2,
         cy = y + h / 2;
       const last = i === labels.length - 1;
-      const [fill, stroke, text] = last
-        ? colors.success
-        : i === 0
-          ? colors.start
-          : [colors['_node-fill'], colors['_node-stroke'], colors._text];
+      const [fill, stroke, text] = last ? colors.success : i === 0 ? colors.start : colors.step;
       body += `<rect x="${x}" y="${y}" width="${box}" height="${h}" rx="10" fill="${fill}" stroke="${stroke}"/>`;
       for (const [j, line] of lines.entries()) {
         const baseline = cy + 6 + 20 * (j - (lines.length - 1) / 2);
@@ -124,17 +121,36 @@ function curved(line, attrs, points, tail) {
   return `<path ${attrs}d="${d} L${pts.at(-1)}"${tail}>`;
 }
 // Scope paint changes to graphics attributes, never to label content.
+// Trim each corner along its two incident edges. Keep the original vertices
+// as control points so the arrow anchors remain on the diamond outline.
+function softDiamond(tag, points, attrs) {
+  const corners = points
+    .trim()
+    .split(/\s+/)
+    .map((p) => p.split(',').map(Number));
+  if (corners.length !== 4 || corners.some((p) => p.length !== 2 || !p.every(Number.isFinite)))
+    return tag;
+  const along = ([x, y], [u, v]) => `${x + (u - x) * 0.085},${y + (v - y) * 0.085}`;
+  let d = '';
+  for (const [i, p] of corners.entries()) {
+    d += `${i ? ' L' : 'M'}${along(p, corners[(i + 3) % 4])} Q${p} ${along(p, corners[(i + 1) % 4])}`;
+  }
+  return `<path d="${d} Z"${attrs}>`;
+}
 function styleFlow(svg, graph, colors) {
   return svg.replace(/<g class="(node|edge-label)" [^>]*>[\s\S]*?<\/g>/g, (group, kind) => {
     const id = /data-id="([^"]+)"/.exec(group)?.[1];
     const shape = /data-shape="([^"]+)"/.exec(group)?.[1];
     if (kind === 'edge-label') return group.replace('rx="2" ry="2"', 'rx="14" ry="14"');
-    const style = graph.nodeStyles.get(id) ?? (graph.classAssignments.has(id) ? {} : undefined);
+    const style = {
+      ...graph.classDefs.get(graph.classAssignments.get(id)),
+      ...graph.nodeStyles.get(id),
+    };
+    if (shape === 'diamond') group = group.replace(/<polygon points="([\d., -]+)"([^>]*)>/, softDiamond);
     const paint = nodePalette(shape, style, colors);
     group = group
-      .replaceAll('rx="0" ry="0"', 'rx="11" ry="11"')
+      .replaceAll('rx="0" ry="0"', 'rx="7" ry="7"')
       .replace('stroke-width="0.75"', 'stroke-width="1"');
-    if (!paint) return group;
     const [fill, stroke, text] = paint;
     return group.replace(/<(rect|ellipse|circle|polygon|path|text)\b[^>]*>/g, (tag, element) => {
       if (element === 'text') return tag.replace(/ fill="[^"]+"/, ` fill="${text}"`);
@@ -182,8 +198,10 @@ export function vector(src, colors = appearance('light')) {
         return workflow(list, colors);
       flow = graph;
     }
-    svg ??= renderMermaidSVG(src, { padding: 9, nodeSpacing: 34, layerSpacing: 22, font });
-    if (flow) svg = styleFlow(svg, flow, colors);
+    const layout = (code) =>
+      renderMermaidSVG(code, { padding: 9, nodeSpacing: 34, layerSpacing: 22, font });
+    svg = layout(src);
+    if (flow) svg = styleFlow(retryLayout(flow, svg, layout), flow, colors);
   }
   return finishVector(svg, colors, flow);
 }
@@ -203,52 +221,101 @@ function finishVector(svg, colors, flow) {
     return;
   const match = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
   if (!match || !match.slice(1).every((n) => +n > 0 && +n <= 12000)) return;
-  return {
-    svg,
-    width: +match[1],
-    height: +match[2],
-    background: colors.bg,
-    flow: !!flow && !/<(?:circle|ellipse)\b/.test(svg),
-  };
+  const v = { svg, width: +match[1], height: +match[2], background: colors.bg, fontSize: 13 };
+  // Only flat, single-line decision charts have predictable vertical padding.
+  // Preserve circles, subgraphs, multiline labels and custom geometry as-is.
+  if (
+    flow &&
+    !flow.subgraphs.length &&
+    ['TD', 'TB'].includes(flow.direction) &&
+    !/<tspan\b|<text [^>]*transform=/.test(svg)
+  ) {
+    const nodes = [...flow.nodes.values()];
+    const diamonds = nodes.filter((n) => n.shape === 'diamond').length;
+    if (
+      diamonds &&
+      nodes.every((n) => ['rectangle', 'rounded', 'stadium', 'diamond'].includes(n.shape))
+    ) {
+      return { ...v, decisions: diamonds, fontSize: 14 };
+    }
+  }
+  return v;
 }
-// Widen tall flowcharts into unused columns, not their text. The inverse
-// transform keeps glyphs proportional; the extra space buys larger labels.
-function fitFlow(v, stretch) {
-  const w = v.width * stretch;
-  const markup = v.svg.replace(/<text\b[^>]+>/g, (tag) => {
-    const anchor = /\bx="([\d.-]+)"/.exec(tag);
-    if (!anchor || tag.includes('transform=')) return tag;
-    const x = Number(anchor[1]);
-    const gain = Math.min(1.36, stretch);
-    return tag
-      .replace(
-        '<text ',
-        `<text transform="translate(${x} 0) scale(${1 / stretch} 1) translate(${-x} 0)" `,
-      )
-      .replace(/font-size="([\d.]+)"/, (_, n) => `font-size="${n * gain}"`)
-      .replace(/dy="([\d.-]+)"/, (_, n) => `dy="${n * gain}"`);
-  });
-  return markup
+
+// Collapse empty vertical space in tall diamonds, not the text or the
+// neighbouring process boxes. Map shared coordinates identically on all
+// paths, including the ends of return arrows. Only used for flat TD charts.
+function compactFlow(v, viewport) {
+  const bands = [];
+  for (const [, group] of v.svg.matchAll(/<g class="node" [^>]*data-shape="diamond">([\s\S]*?)<\/g>/g)) {
+    const ys = [...group.matchAll(/Q[\d.]+,([\d.]+)/g)].map((m) => +m[1]);
+    if (ys.length === 4) bands.push([Math.min(...ys), Math.max(...ys)]);
+  }
+  const spans = [];
+  for (const [top, bottom] of bands.sort((a, b) => a[0] - b[0])) {
+    const prev = spans.at(-1);
+    if (prev && prev[1] >= top) prev[1] = Math.max(bottom, prev[1]);
+    else spans.push([top, bottom]);
+  }
+  const roomy = Math.min(1, Math.max(0, (viewport - 400) / 500));
+  const normal = v.decisions === 1 ? 0.77 : 0.63 + 0.065 * roomy;
+  const tight = v.decisions === 1 ? 0.65 : 0.29 + 0.06 * roomy;
+  function at(y) {
+    let offset = 0;
+    for (const [a, b] of spans) offset += Math.max(0, Math.min(y, b) - a);
+    return y * normal - offset * (normal - tight);
+  }
+  const height = at(v.height);
+  const svg = v.svg
+    .replace(/<(?:path|polyline|rect|text)\b[^>]*>/g, (tag) => {
+      if (tag.startsWith('<text '))
+        return tag
+          .replace(/ y="([\d.]+)"/, (_, y) => ` y="${at(+y)}"`)
+          .replace('font-size="13"', 'font-size="14"')
+          .replace('font-size="11"', 'font-size="12"');
+      if (tag.startsWith('<rect '))
+        return tag.replace(/ y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/, (_, y, w, h) => {
+          const center = at(+y + +h / 2);
+          const size = Math.max(+h > 32 ? 23 : 17, at(+y + +h) - at(+y));
+          return ` y="${center - size / 2}" width="${w}" height="${size}"`;
+        });
+      return tag.replace(
+        / (points|d)="([^"]+)"/,
+        (_, key, coords) => ` ${key}="${coords.replace(/,([\d.]+)/g, (_, y) => ',' + at(+y))}"`,
+      );
+    })
     .replace(
       /<svg [^>]+>/,
-      `<svg xmlns="http://www.w3.org/2000/svg" font-family="${font}" viewBox="0 0 ${w} ${v.height}" width="${w}" height="${v.height}"><g transform="scale(${stretch} 1)">`,
-    )
-    .replace('</svg>', '</g></svg>');
+      `<svg xmlns="http://www.w3.org/2000/svg" font-family="${font}" viewBox="0 0 ${v.width} ${height}" width="${v.width}" height="${height}">`,
+    );
+  return { ...v, svg, height };
 }
-export function raster(v, maxWidth, maxHeight, zoom = 1) {
+
+export function raster(v, maxWidth, maxHeight, zoom = 1, cellHeight = 20, viewport = maxHeight) {
   if (!fonts.length) throw Error('Microsoft YaHei not found');
   const limit = Math.min(1440, maxWidth);
-  const height = Math.min(1120, maxHeight);
-  if (v.layout) {
-    v = v.layout(limit, height, zoom);
+  const height = Math.min(1920, maxHeight);
+  const chain = !!v.layout;
+  if (chain) {
+    v = v.layout(limit, Math.min(height, viewport), zoom) ?? v.layout(limit, height, zoom);
     if (!v) return;
   }
-  const scale = Math.min(2 * zoom, limit / v.width, height / v.height);
+  if (v.decisions) v = compactFlow(v, viewport);
+  // Match the terminal body type instead of filling the whole screen. A
+  // chart may exceed the preferred area only to keep labels legible. The
+  // physical width and the already reserved rows remain hard boundaries.
+  const em = cellHeight / (chain ? 16 : v.fontSize);
+  const preferred = Math.min(0.81 * em, (chain ? limit : limit * 0.78) / v.width, viewport / v.height);
+  const scale = Math.min(
+    2 * zoom,
+    limit / v.width,
+    // The rasterizer rounds pixel height; keep the same width on cache rebuild.
+    (height + 0.499) / v.height,
+    Math.max(0.8, Math.max(0.62 * em, preferred) * zoom),
+  );
   if (scale < 0.8) return;
-  const stretch =
-    v.flow && v.height > v.width ? Math.max(1, Math.min(1.52, limit / (v.width * scale))) : 1;
-  const target = Math.floor(Math.min(limit, v.width * scale * stretch) + 1e-7);
-  const renderer = new Resvg(stretch > 1 ? fitFlow(v, stretch) : v.svg, {
+  const target = Math.floor(v.width * scale + 1e-7);
+  const renderer = new Resvg(v.svg, {
     font: { fontFiles: fonts, loadSystemFonts: false, defaultFontFamily: font },
     background: v.background,
     fitTo: { mode: 'width', value: target },

@@ -1,6 +1,6 @@
 {
   "name": "codex-render-local",
-  "version": "0.4.1",
+  "version": "0.4.4",
   "description": "An unofficial local display adapter for the native Codex CLI on Windows",
   "private": true,
   "type": "module",

@@ -9,7 +9,7 @@ import { render, MarkdownStream } from '../src/stream.js';
 import { vector, raster, encode } from '../src/art.js';
 import { candidate, capabilities, detect, Pictures, wtCell } from '../src/graphics.js';
 import { appearance, backgroundOf, Headings } from '../src/appearance.js';
-import { Overlay, frameParts } from '../src/terminal.js';
+import { Overlay, SyncFrames, frameParts, writeFrame } from '../src/terminal.js';
 const sample = (name) =>
   readFileSync(new URL(`../examples/${name}.md`, import.meta.url), 'utf8').replaceAll('\r', '');
 const src = sample('graphics').split('```')[1].slice('mermaid\n'.length).trim();
@@ -237,7 +237,7 @@ test('OSC 11 colors: split replies, both terminators, forced themes, no input le
   for (const scale of [0, 0.5, 1.6, '1', NaN]) assert.throws(() => validate({ scale }));
 });
 
-test('theme affects real pixels; tall diagrams use extra width, smaller terminals stay bounded', () => {
+test('theme affects real pixels; small charts stay proportional instead of expanding to fill the terminal', () => {
   const dark = vector(src, appearance('auto', '#0d1014'));
   const light = vector(src, appearance('light'));
   assert.notEqual(dark.svg, light.svg);
@@ -245,7 +245,7 @@ test('theme affects real pixels; tall diagrams use extra width, smaller terminal
   assert.match(light.svg, /fill="#fee2e2"/);
   assert.match(dark.svg, /rx="14"/);
   const image = raster(dark, 660, 575);
-  assert.ok(image.width > 570 && image.width <= 660 && image.height <= 575);
+  assert.ok(image.width >= 280 && image.width <= 380 && image.height <= 400);
   assert.deepEqual([...image.pixels.subarray(0, 4)], [13, 16, 20, 255]);
   const small = raster(light, 340, 395);
   assert.ok(small.width <= 340 && small.height <= 395);
@@ -278,4 +278,190 @@ test('preview uses exactly the reserved rows and keeps adjacent text on its own 
   const preview = p.preview(`标题\r\n\r\n${block}\r\n\r\n说明\r\n`);
   assert.ok(preview.startsWith('标题\r\n' + '\r\n'.repeat(item.rows) + `\x1b7\x1b[${item.rows}A`));
   assert.ok(preview.endsWith('\x1b8说明\r\n'));
+});
+
+test('synchronized scrolling survives packet breaks inside control sequences and slot IDs', () => {
+  const frame = '\x1b[?2026h\x1b[1;3H~0123abcdef.02~\x1b[?2026l';
+  for (let i = 0; i < frame.length; i++) {
+    const split = new SyncFrames();
+    assert.deepEqual(split.feed(frame.slice(0, i)), []);
+    assert.deepEqual(split.feed(frame.slice(i) + frame + 'next'), [frame, frame, 'next']);
+    assert.equal(split.flush(), '');
+  }
+});
+
+test('one-digit slot updates repaint inside the frame; retiring a picture restores shared characters', async () => {
+  const options = { cols: 80, rows: 10, allowProposedApi: true };
+  const mirror = new xterm.Terminal(options),
+    display = new xterm.Terminal(options);
+  const id = 'a123456789';
+  const p = {
+    byId: new Map([[id, { id, rows: 12 }]]),
+    band: (_, cols, first) => `\x1bP0;1;q#${first}~\x1b\\`,
+  };
+  const overlay = new Overlay(p);
+  const frame = (data) => `\x1b[?2026h${data}\x1b[?2026l`;
+  await write(mirror, `\x1b[?1049h\x1b[2;3H~${id}.00~`);
+  await write(display, '\x1b[?1049h' + overlay.draw(mirror));
+  const digit = frame('\x1b[2;16H1\x1b[9;1Hinput');
+  await write(mirror, digit);
+  const painted = overlay.compose(mirror, digit, false);
+  assert.match(painted, /\x1bP0;1;q#1~\x1b\\.*\x1b\[\?2026l$/);
+  await write(display, painted);
+  assert.equal(display.buffer.active.getLine(1).translateToString(true).trim(), '');
+  // 'a' is skipped in the delta because the old ID started with 'a'.
+  const next = frame('\x1b[2;3Hp\x1b[2;5Hrticipant\x1b[K\x1b[9;6H');
+  await write(mirror, next);
+  await write(display, overlay.compose(mirror, next, false));
+  assert.equal(display.buffer.active.getLine(1).translateToString(true), '  participant');
+  assert.equal(display.buffer.active.getLine(8).translateToString(true), 'input');
+  assert.equal(display.buffer.active.cursorX, 5);
+  mirror.dispose();
+  display.dispose();
+});
+
+test('tall login and authentication diagrams stay graphical, including across offline page breaks', () => {
+  const screen = { columns: 120, rows: 22 };
+  const p = new Pictures(wtCell, screen);
+  const rendered = render(sample('scroll'), { ...defaults, picture: p.picture }, () => screen.columns);
+  assert.equal(p.byId.size, 3);
+  const preview = p.preview(rendered.replace(/^```text\n([\s\S]*?)\n```(?=\r?$)/gm, '$1'));
+  assert.doesNotMatch(preview, /~[0-9a-f]{10}\.00~|提交认证请求|提示验证失败/);
+  const chunks = [...preview.matchAll(/\x1b7\x1b\[(\d+)A(\x1bP[^\x1b]+\x1b\\)\x1b8/g)];
+  for (const item of p.byId.values()) {
+    const full = decode(p.band(item, 112, 0, item.rows));
+    let first = 0;
+    while (first < item.rows) {
+      const [, n, band] = chunks.shift();
+      assert.ok(+n <= screen.rows - 2);
+      const image = decode(band);
+      const offset = first * wtCell.height * full.width * 4;
+      assert.equal(image.width, full.width);
+      assert.ok(
+        Buffer.from(image.data8).equals(
+          Buffer.from(full.data8.subarray(offset, offset + image.data8.length)),
+        ),
+      );
+      first += +n;
+    }
+    assert.equal(first, item.rows);
+  }
+  assert.equal(chunks.length, 0);
+  assert.ok([...p.byId.values()].slice(1).every((item) => item.rows > screen.rows));
+});
+
+test('decision charts follow screen height and terminal text size, without a larger overflow mode', () => {
+  const code = sample('branches').split('```')[1].slice('mermaid\n'.length).trim();
+  const screen = { columns: 168, rows: 72 };
+  const p = new Pictures(wtCell, screen);
+  p.picture(code, 160);
+  const item = [...p.byId.values()][0];
+  const large = decode(p.band(item, 160, 0, item.rows));
+  assert.ok(large.height <= 740 && large.width <= 1000);
+  assert.ok((large.width / item.v.width) * item.v.fontSize >= 15);
+  screen.rows = 34;
+  const small = decode(p.band(item, 160, 0, item.rows));
+  assert.ok(small.height <= 500 && small.width < large.width);
+  assert.ok((small.width / item.v.width) * item.v.fontSize >= 12);
+  screen.rows = 72;
+  assert.equal(decode(p.band(item, 160, 0, item.rows)).height, large.height);
+  assert.ok(
+    p.fit(item.v, 1600).width > new Pictures({ width: 8, height: 16 }, screen).fit(item.v, 1600).width,
+  );
+  assert.ok(new Pictures(wtCell, screen, { scale: 0.85 }).fit(item.v, 1600).width < large.width);
+  assert.ok(new Pictures(wtCell, screen, { scale: 1.15 }).fit(item.v, 1600).width > large.width);
+});
+
+test('retry flow preserves back arrows, rounds corners and maps bright class styles by role', () => {
+  const theme = appearance('dark');
+  const v = vector(sample('branches').split('```')[1].slice(8).trim(), theme);
+  const nodes = new Map(
+    [...v.svg.matchAll(/<g class="node" data-id="(\w+)"[^>]*>([\s\S]*?)<\/g>/g)].map((m) => [
+      m[1],
+      m[2],
+    ]),
+  );
+  assert.equal(nodes.size, 17);
+  const y = (id) => +nodes.get(id).match(/<text [^>]* y="([\d.]+)"/)[1];
+  for (const id of [...nodes.keys()].slice(1)) assert.ok(y('A') < y(id));
+  assert.equal(v.svg.match(/class="edge"/g).length, 19);
+  for (const id of ['E', 'I']) {
+    const edge = v.svg.match(new RegExp(`<path class="edge" data-from="${id}" data-to="C"[^>]*>`))[0];
+    const ys = [...edge.matchAll(/,([\d.]+)/g)].map((m) => +m[1]);
+    assert.ok(ys[0] > ys.at(-1));
+    assert.match(edge, /marker-end="url\(#arrowhead\)"/);
+  }
+  assert.match(v.svg, /class="edge-label" data-from="I" data-to="C" data-label="否"/);
+  assert.match(nodes.get('D'), /<path d="M[^"\n]*Q[^"\n]* Z"/);
+  assert.match(nodes.get('B'), /rx="7"/);
+  const fills = new Set();
+  for (const [id, role] of [
+    ['A', 'start'],
+    ['B', 'step'],
+    ['D', 'decision'],
+    ['E', 'error'],
+  ]) {
+    const [fill, stroke, text] = theme[role];
+    fills.add(fill);
+    assert.ok(nodes.get(id).includes(`fill="${fill}" stroke="${stroke}"`));
+    assert.ok(nodes.get(id).includes(`fill="${text}"`));
+  }
+  assert.equal(fills.size, 4);
+  assert.doesNotMatch(v.svg, /#fef3c7|#fee2e2|#d1fae5/i);
+});
+
+test('scroll bottom to center to clipped top and back: every visible pixel, even after EL', async () => {
+  const p = new Pictures(wtCell, { columns: 120, rows: 46 }, { theme: 'dark' });
+  const markers = p
+    .picture(sample('branches').split('```')[1].slice(8).trim(), 112)
+    .split('\n')
+    .slice(1, -1);
+  const item = [...p.byId.values()][0];
+  const full = decode(p.band(item, 112, 0, item.rows));
+  const mirror = new xterm.Terminal({ cols: 120, rows: 46, allowProposedApi: true });
+  await write(mirror, '\x1b[?1049h');
+  const overlay = new Overlay(p);
+  for (const top of [39, 7, 7, -1, -5, 7, 39]) {
+    const first = Math.max(0, -top),
+      count = Math.min(41 - top, markers.length) - first;
+    const same =
+      top === 7 &&
+      overlay.occupied.has(7) &&
+      overlay.occupied.size === markers.length &&
+      overlay.occupied.has(7 + markers.length - 1);
+    const changes = same
+      ? '\x1b[10;18H\x1b[K'
+      : '\x1b[2J' +
+        markers
+          .slice(first, first + count)
+          .map((m, i) => `\x1b[${top + first + i + 1};3H${m}`)
+          .join('');
+    const frame = `\x1b[?2026h${changes}\x1b[44;3H输入\x1b[?2026l`;
+    await write(mirror, frame);
+    const painted = overlay.compose(mirror, frame, false);
+    const tiles = [...painted.matchAll(/\x1b\[(\d+);3H(\x1bP[^\x1b]+\x1b\\)/g)];
+    assert.ok(tiles.length);
+    let offset = first * 20;
+    for (const [, row, data] of tiles) {
+      assert.equal((+row - 1 - top) * 20, offset);
+      const img = decode(data);
+      assert.ok(img.height <= 180);
+      const start = offset * full.width * 4;
+      assert.ok(
+        Buffer.from(full.data8.subarray(start, start + img.data8.length)).equals(Buffer.from(img.data8)),
+      );
+      offset += img.height;
+    }
+    assert.equal(offset, Math.min(full.height, first * 20 + Math.floor((count * 20) / 6) * 6));
+    assert.ok(painted.endsWith('\x1b[44;7H\x1b[?2026l'));
+  }
+  mirror.dispose();
+});
+
+test('large synchronized updates keep Unicode and DCS bytes intact across bounded console writes', () => {
+  const frame = 'x'.repeat(8191) + '💻登录\x1bP0;1;q' + '!300~'.repeat(24000) + '\x1b\\\x1b[?2026l';
+  const chunks = [];
+  writeFrame({ write: (s) => chunks.push(Buffer.from(s)) }, frame);
+  assert.ok(chunks.length > 10 && chunks.every((chunk) => chunk.toString().length <= 8192));
+  assert.equal(Buffer.concat(chunks).toString(), frame);
 });

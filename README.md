@@ -1,12 +1,14 @@
-# Codex Render 0.4.1
+# Codex Render 0.4.4
 
 在官方 Codex CLI 的原终端里阅读长流程图、中文表格和 GitHub 风格提示块。不弹窗、不替换 Codex、不需要第二次模型调用。它是**非官方的本地显示适配器**，不是 OpenAI 内置插件，也不是 Codex 的 Fork。
 
-## 0.4.1：在原生会话里显示彩色图（实验性）
+## 0.4.4：在原生会话里显示彩色图（实验性）
 
 图形模式在**当前 Windows Terminal** 里显示真实像素，不开浏览器、侧栏或第二个窗口。保留官方 Codex 输入框。需要 Windows x64、微软雅黑字体及支持 Sixel 的 Windows Terminal。安装后先运行：
 
 ```powershell
+codex-render graphics-test .\examples\branches.md    # 自适应判断分支图（项目目录）
+codex-render graphics-test .\examples\scroll.md      # 多屏图文预览（项目目录）
 codex-render graphics-test .\examples\horizontal.md  # 在项目目录预览横向流程
 codex-render graphics-test                # 离线登录流程示例，不调用模型
 codex-render graphics-test --theme dark    # 深色图，自动适配可用宽高
@@ -17,8 +19,9 @@ codex-render                              # 自动检测后进入官方界面
 codex-render --graphics off               # 单次退回 0.2 的文字模式
 ```
 
-- **配色**：默认在启动时通过 OSC 11 查询实际背景色，按亮度选择深浅配色。未收到背景色应答时会参考 `COLORFGBG`，最后默认深色。`--graphics sixel` 跳过全部探测，浅色终端可加 `--theme light`。更换终端配色后重新启动即可。深色模式会根据描边色调暗常见的浅色十六进制节点背景，保留不同分支的色彩含义。
-- **尺寸与文字**：纵向流程图可利用右侧空余列增宽节点、放大文字，字体保持原比例。`--scale` 调整期望大小，仍受可用列数、行数和像素上限约束。示例会紧凑排列标题、图和说明。`#` 到 `######` 标题在交互预览和图形会话中显示为分级标题，代码围栏内的注释不变；`NO_COLOR` 可关闭新增标题颜色。重定向预览仍保留 Markdown 标题，不写入图形或颜色转义序列。
+- **滚动与长图**：默认 Codex 会话在同一次屏幕更新里处理文字和可见图片，清除移出区域的旧图。可见区域分块写入；滚动停止约 120 毫秒后，在备用屏幕按当前可见位置补画一次。复杂登录图、时序图等高度超出一屏时可分段显示（最多 96 行、1920 像素，宽度仍需足够）。离线预览分段预留位置。使用新版本时请退出旧会话，再用新版 `codex-render resume --last` 打开。
+- **配色**：默认在启动时通过 OSC 11 查询实际背景色，按亮度选择深浅配色。未收到背景色应答时会参考 `COLORFGBG`，最后默认深色。`--graphics sixel` 跳过全部探测，浅色终端可加 `--theme light`。更换终端配色后重新启动即可。流程图的普通步骤、判断、起止分别采用蓝灰圆角矩形、暖色圆角菱形、青绿色胶囊。`style` 和 `classDef` 中常见的红色和绿色十六进制填充会映射到柔和的红色和青绿色；文字颜色随主题调整，不逐字复刻作者配色。
+- **尺寸与文字**：默认参考终端单元格高度控制字号，预留 6 行交互区域后，以剩余高度的 70% 为优先目标。纵向单行标签分支图优先收紧菱形留白，保留文字比例。简单单入口重试图会尝试让起点回到顶部，保留回路箭头。图太长时优先保留可读字号，再分屏显示；窗口缩放后已显示的图仍受原有占位行数限制。`--scale` 调整期望大小，仍受可用列数、行数和像素上限约束。示例会紧凑排列标题、图和说明。`#` 到 `######` 标题在交互预览和图形会话中显示为分级标题，代码围栏内的注释不变；`NO_COLOR` 可关闭新增标题颜色。重定向预览仍保留 Markdown 标题，不写入图形或颜色转义序列。
 - **怎么判断成功**：`graphics-test` 应显示彩色的「用户登录」流程图，含橙色菱形、红色错误分支、绿色成功节点；图下方的说明不应重叠。若是字符框，先确认没有重定向、未处于 IDE/多路复用器中，且配置为 `mermaid: auto`。在已知支持 Sixel 的 Windows Terminal 中可尝试 `codex-render --graphics sixel graphics-test`，显示正常后再试 `codex-render --graphics sixel`。强制模式跳过协商，假定每格 10×20 个 Sixel 像素，不支持的终端可能不显示图片。
 - **图形范围**：常用流程图（包括分支、回路、子图）、时序图、类图、ER 图、状态图、XY 图、简单饼图。无分支的长横向矩形链（`flowchart LR`）优先排成单行，宽度不足时先折行节点文字，再按可用宽度分排。每排都从左往右读，行尾的箭头连接到下一排开头。使用本地 SVG 排版和位图渲染，不执行 Mermaid 脚本或下载字体、图片。不是完整的 Mermaid.js；不支持的语法、过大或难以辨认的图走原有字符/源码路径。甘特图、思维导图、表格和提示块仍使用文字；未实现任意 Markdown 图片、公式图片或 Kitty/iTerm2 协议。
 - **工作方式**：自动模式以终端实际应答为准。即使 Windows Terminal 继承了 `TERM=dumb`，仍会探测 Sixel 和单元格尺寸。只有明确声明 Sixel 的 Windows Terminal 缺少尺寸应答时才使用 10×20 默认值。没有 Sixel 应答或输出重定向时保留文字，`graphics-test` 和 `--check` 会显示具体原因。图形开启时通过 ConPTY 启动同一个官方界面，按完整 Mermaid 块预留行，镜像屏幕定位后再向外层终端写入 Sixel。每次会话最多注册 64 张不同的图，在内存里保留最近使用的几张位图。会话文件保存原文；TUI 复制文本可能包含占位符，若需源码请用原版打开会话。
@@ -44,7 +47,7 @@ node .\bin\codex-render.js               # 当前终端试用，不修改 PowerS
 ```powershell
 New-Item -ItemType Directory -Force .\outputs | Out-Null
 npm pack --ignore-scripts --pack-destination .\outputs
-npm install -g --offline --ignore-scripts --no-audit --no-fund .\outputs\codex-render-local-0.4.1.tgz
+npm install -g --offline --ignore-scripts --no-audit --no-fund .\outputs\codex-render-local-0.4.4.tgz
 codex-render --check
 codex-render preview --width 60
 codex-render enable --profile-file $PROFILE.CurrentUserAllHosts
@@ -127,9 +130,9 @@ New-Item -ItemType Directory -Force .\outputs | Out-Null
 npm pack --ignore-scripts --pack-destination .\outputs
 ```
 
-图形测试采用模拟的 Sixel 终端能力应答，实际捕获并解码穿过 ConPTY 的图像，检查 34 行滚动、历史恢复、缩放和输入；这不等于对实际 Windows Terminal 窗口的屏幕截图验收。
+图形测试采用模拟的 Sixel 终端能力应答，实际捕获并解码穿过 ConPTY 的图像，检查默认界面内鼠标滚轮来回滚动、中文表格逐行内容、长图分段、历史恢复、缩放和输入；这不等于对实际 Windows Terminal 窗口的屏幕截图验收。
 
-`test/native.cjs` 需要 Windows、pwsh 和 npm 版 Codex。它用临时 `CODEX_HOME`、临时 PowerShell profile、本地模拟流式响应和 88 列伪终端运行官方程序；先复现原版超宽报错，再测试命令接入、历史恢复、原文保留与 profile 还原。不会用用户账号发起真实模型调用。测试夹具生成在项目 `work/` 下，不打入安装包。预览样例见 `examples/demo.md`。
+`test/native.cjs` 需要 Windows、pwsh 和 npm 版 Codex。它用临时 `CODEX_HOME`、临时 PowerShell profile、本地模拟流式响应和 88 / 120 列伪终端运行官方程序；先复现原版超宽报错，再测试命令接入、历史恢复、原文保留与 profile 还原。不会用用户账号发起真实模型调用。测试夹具生成在项目 `work/` 下，不打入安装包。预览样例见 `examples/demo.md`。
 
 ## 开源许可
 

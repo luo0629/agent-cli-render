@@ -3,16 +3,101 @@ import xterm from '@xterm/headless';
 import { EventEmitter } from 'node:events';
 
 const move = (y, x) => `\x1b[${y + 1};${x + 1}H`;
+const begin = '\x1b[?2026h';
+const end = '\x1b[?2026l';
+
+// Keep one synchronized update, but avoid making an entire screen of text and
+// pixel data one very large console write. Never bisect a UTF-16 character.
+export function writeFrame(output, frame) {
+  const limit = 8192;
+  for (let i = 0; i < frame.length; ) {
+    let stop = Math.min(i + limit, frame.length);
+    if (stop < frame.length && /[\ud800-\udbff]/.test(frame[stop - 1])) stop--;
+    output.write(frame.slice(i, stop));
+    i = stop;
+  }
+}
+
+// ConPTY packets can split a CSI, a marker, or a whole synchronized update.
+// Do not release a partial Codex scroll frame before its pixels are ready.
+export class SyncFrames {
+  tail = '';
+  feed(data) {
+    data = this.tail + data;
+    const frames = [];
+    this.tail = '';
+    let i = 0;
+    while (i < data.length) {
+      const start = data.indexOf(begin, i);
+      if (start < 0) {
+        let n = Math.min(begin.length - 1, data.length - i);
+        while (n && !data.endsWith(begin.slice(0, n))) n--;
+        if (data.length - n > i) frames.push(data.slice(i, data.length - n));
+        this.tail = data.slice(data.length - n);
+        break;
+      }
+      if (start > i) frames.push(data.slice(i, start));
+      const stop = data.indexOf(end, start + begin.length);
+      if (stop < 0) {
+        this.tail = data.slice(start);
+        if (this.tail.length > 512 * 1024) frames.push(this.flush());
+        break;
+      }
+      i = stop + end.length;
+      frames.push(data.slice(start, i));
+    }
+    return frames;
+  }
+  flush() {
+    const rest = this.tail;
+    this.tail = '';
+    return rest;
+  }
+}
 // Only paint contiguous, identifiable, otherwise empty rows. Never assume an
 // image remains at its previous coordinates after a scroll, modal or resize.
 export class Overlay {
   previous = new Set();
+  occupied = new Map();
+  // A delta can change only the last digit of a marker. Paint before the
+  // synchronized update closes, even if it did not contain a complete ID.
+  compose(term, frame, dirty) {
+    const old = this.occupied;
+    // A TUI may erase the tail of a marker row without changing any of
+    // its text. The mirror still has the same key but the pixels are gone.
+    if (old.size && /\x1b\[[\d;]*[KX]/.test(frame)) {
+      for (const [, row] of frame.matchAll(/\x1b\[(\d+);\d+H/g)) {
+        if (old.has(+row - 1)) {
+          dirty = true;
+          break;
+        }
+      }
+    }
+    const layer = this.draw(term, dirty);
+    let erase = '';
+    if (term.buffer.active.type === 'alternate' && !frame.includes('\x1b[?1049')) {
+      for (const [y, { x, marker }] of old) {
+        if (this.occupied.has(y) || y >= term.rows || x >= term.cols - 1) continue;
+        erase += move(y, x) + `\x1b[${term.cols - x - 1}X`;
+        // An unchanged cell is omitted from the TUI diff. If the old ID
+        // shares a letter with the new text, restore just that letter.
+        const line = term.buffer.active.getLine(y);
+        for (let i = 0; i < marker.length; i++) {
+          if (line?.getCell(x + i)?.getChars() === marker[i]) erase += move(y, x + i) + marker[i];
+        }
+      }
+    }
+    // Clear vacated image rows BEFORE applying the text diff, never after.
+    const prefix = erase ? '\x1b7' + erase + '\x1b8' : '';
+    return begin + prefix + frame.slice(begin.length, -end.length) + layer + end;
+  }
   constructor(pictures) {
     this.pictures = pictures;
   }
   draw(term, dirty = false) {
     const b = term.buffer.active;
     const groups = [];
+    this.occupied = new Map();
     for (let y = 0; y < term.rows - 1; y++) {
       const text = b.getLine(b.baseY + y)?.translateToString(true) || '';
       const m = /^([ •]*)~([0-9a-f]{10})\.(\d{2})~$/.exec(text);
@@ -21,6 +106,7 @@ export class Overlay {
       const x = m[1].length,
         i = Number(m[3]);
       if (!item || i >= item.rows) continue;
+      if (b.type === 'alternate') this.occupied.set(y, { x, marker: text.slice(x) });
       const prev = groups.at(-1);
       if (
         prev?.item === item &&
@@ -40,10 +126,25 @@ export class Overlay {
       const cols = term.cols - x - 1;
       let data;
       try {
-        data = this.pictures.band(item, cols, first, count);
-      } catch {}
+        // Start at the first visible row. Only the last tile can be short:
+        // a partial six-pixel band in the middle would leave a blank seam.
+        const step = this.pictures.tileRows || count;
+        data = '';
+        for (let i = first; i < first + count; ) {
+          const n = Math.min(first + count - i, step);
+          const bytes = this.pictures.band(item, cols, i, n);
+          if (bytes == null) {
+            data = undefined;
+            break;
+          }
+          if (bytes) data += move(y + i - first, x) + bytes;
+          i += n;
+        }
+      } catch {
+        data = undefined;
+      }
       for (let j = 0; j < count; j++) out += move(y + j, x) + `\x1b[${cols}X`;
-      out += move(y, x) + (data ?? '[Mermaid]');
+      out += data ?? move(y, x) + '[Mermaid]';
     }
     this.previous = seen;
     return out ? out + move(b.cursorY, Math.min(term.cols - 1, b.cursorX)) : '';
@@ -74,13 +175,18 @@ export function startTerminal(exe, args, env, pictures) {
   const term = new xterm.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true });
   const overlay = new Overlay(pictures);
   const handle = new EventEmitter();
-  const child = pty.spawn(exe, args, { env, cwd: process.cwd(), cols, rows });
+  // The system ConPTY can lose blank cells following double-width glyphs
+  // during differential scrolling. The bundled DLL preserves native VT.
+  const child = pty.spawn(exe, args, { env, cwd: process.cwd(), cols, rows, useConptyDll: true });
   const raw = input.isRaw;
+  const frames = new SyncFrames();
+  let flushTimer;
   // Win32 may not emit a resize event until the next keyboard event in raw mode.
   const sizePoll = setInterval(() => output._refreshSize?.(), 300);
   sizePoll.unref();
   let ended = false,
     timer,
+    settleTimer,
     pending = 0,
     dirty = true,
     tail = '';
@@ -89,6 +195,8 @@ export function startTerminal(exe, args, env, pictures) {
     if (ended) return;
     ended = true;
     clearTimeout(timer);
+    clearTimeout(settleTimer);
+    clearTimeout(flushTimer);
     clearInterval(sizePoll);
     output.off('resize', resize);
     input.off('data', forward);
@@ -109,14 +217,30 @@ export function startTerminal(exe, args, env, pictures) {
   function forward(bytes) {
     child.write(bytes.toString('utf8'));
   }
+  // The physical terminal can invalidate a just-painted image during a
+  // burst of wheel updates. Repair once after the last change, using the
+  // current mirror (never stale positions, normal scrollback or a modal).
+  function settle() {
+    clearTimeout(settleTimer);
+    if (!overlay.occupied.size) return;
+    settleTimer = setTimeout(() => {
+      if (ended || term.buffer.active.type !== 'alternate') return;
+      if (pending || frames.tail) return settle();
+      const layer = overlay.draw(term, true);
+      if (layer) writeFrame(output, begin + layer + end);
+    }, 120);
+  }
   function schedule() {
     if (ended || pending || timer || !pictures.byId.size) return;
     timer = setTimeout(() => {
       timer = null;
-      if (ended || pending) return;
+      if (ended || pending || frames.tail) return;
       const layer = overlay.draw(term, dirty);
       dirty = false;
-      if (layer) output.write(layer);
+      if (layer) {
+        writeFrame(output, begin + layer + end);
+        settle();
+      }
     }, 30);
   }
   function resize() {
@@ -130,7 +254,16 @@ export function startTerminal(exe, args, env, pictures) {
   }
   child.onData((data) => {
     if (ended) return;
-    const parts = pictures.byId.size ? frameParts(data, pictures, term.rows, tail) : [data];
+    clearTimeout(flushTimer);
+    for (const frame of frames.feed(data)) enqueue(frame);
+    // Never stall interactive input if a child omits a closing control.
+    if (frames.tail) flushTimer = setTimeout(() => enqueue(frames.flush()), 100);
+  });
+  function enqueue(data) {
+    if (ended || !data) return;
+    const synchronized = data.startsWith(begin) && data.endsWith(end);
+    const parts =
+      pictures.byId.size && !synchronized ? frameParts(data, pictures, term.rows, tail) : [data];
     tail = (tail + data).slice(-100).split('\n').at(-1);
     for (const part of parts) {
       pending++;
@@ -155,11 +288,20 @@ export function startTerminal(exe, args, env, pictures) {
         const display = part.replace(/~([\da-f]{10})\.\d\d~/g, (text, id) =>
           pictures.byId.has(id) ? ' '.repeat(text.length) : text,
         );
-        output.write((pictures.headings?.paint(display) ?? display) + layer);
-        schedule();
+        const painted = pictures.headings?.paint(display) ?? display;
+        if (pictures.byId.size && part.startsWith(begin) && part.endsWith(end)) {
+          const composed = overlay.compose(term, painted, dirty);
+          writeFrame(output, composed);
+          if (composed.includes('\x1bP0;1;q')) settle();
+          dirty = false;
+        } else {
+          writeFrame(output, painted + layer);
+          if (layer) settle();
+          schedule();
+        }
       });
     }
-  });
+  }
   output.on('resize', resize);
   process.on('exit', cleanup);
   input.setRawMode(true);

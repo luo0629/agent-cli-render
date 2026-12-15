@@ -12,7 +12,7 @@ fs.mkdirSync(work, { recursive: true });
 const home = fs.mkdtempSync(path.join(work, 'native-'));
 const cwd = path.join(home, 'project');
 fs.mkdirSync(cwd);
-const text = fs.readFileSync(path.join(root, 'examples/demo.md'), 'utf8') + '\n\nEND-DEMO';
+let text = fs.readFileSync(path.join(root, 'examples/demo.md'), 'utf8') + '\n\nEND-DEMO';
 const mock = http.createServer((req, res) => {
   req.resume();
   if (!req.url.endsWith('/responses')) return res.writeHead(404).end();
@@ -103,8 +103,9 @@ enabled = false
   const profileArgs = ['--profile-file', ps1];
   const screenTest = (label, program, args) =>
     new Promise((resolve, reject) => {
-      const rows = label === 'sixel' ? 34 : 145,
-        cols = 88;
+      const wheel = label === 'sixel-wheel';
+      const rows = wheel || label === 'sixel' ? 34 : 145,
+        cols = wheel ? 120 : 88;
       const term = new Terminal({ rows, cols, allowProposedApi: true, scrollback: 300 });
       const graphics = label.startsWith('sixel');
       if (graphics) {
@@ -130,30 +131,50 @@ enabled = false
           .filter(Boolean)
           .join('\n');
       }
-      const timer = setTimeout(() => finish(true), 24000);
-      const interval = setInterval(() => {
-        const s = snapshot();
-        if (!s.includes('END-DEMO') || (!stage && !s.includes('for shortcuts'))) return;
-        if (!graphics) return finish(false);
-        if (!vt.includes('\x1bP0;1;q')) return;
-        if (stage === 0) {
-          stage = 1;
-          child.write('input-alive');
-          return;
-        }
-        if (!s.includes('input-alive')) return;
-        if (label === 'sixel-resume' && stage === 1) {
-          stage = 2;
-          term.resize(64, rows);
-          child.resize(64, rows);
-          return;
-        }
-        if (stage >= 2) {
-          if (!vt.includes('"1;1;610;')) return;
-          if (stage++ < 5) return;
-        }
-        finish(false);
-      }, 400);
+      const timer = setTimeout(() => finish(true), wheel ? 60000 : 28000);
+      const snapshots = [];
+      let down = false;
+      const interval = setInterval(
+        () => {
+          const s = snapshot();
+          if (wheel) {
+            if (!stage) {
+              if (!s.includes('END-DEMO')) return;
+              child.write('input-alive');
+              stage++;
+              return;
+            }
+            if (!s.includes('input-alive')) return;
+            snapshots.push(s);
+            if (s.includes('电商下单流程')) down = true;
+            if (down && s.includes('END-DEMO') && !s.includes('Back to bottom')) return finish(false);
+            // Scroll in both directions through sliced images and the CJK grid.
+            child.write(`\x1b[<${down ? 65 : 64};20;10M`.repeat(12));
+            return;
+          }
+          if (!s.includes('END-DEMO') || (!stage && !s.includes('for shortcuts'))) return;
+          if (!graphics) return finish(false);
+          if (!vt.includes('\x1bP0;1;q')) return;
+          if (stage === 0) {
+            stage = 1;
+            child.write('input-alive');
+            return;
+          }
+          if (!s.includes('input-alive')) return;
+          if (label === 'sixel-resume' && stage === 1) {
+            stage = 2;
+            term.resize(64, rows);
+            child.resize(64, rows);
+            return;
+          }
+          if (stage >= 2) {
+            if (!vt.includes('"1;1;610;')) return;
+            if (stage++ < 5) return;
+          }
+          finish(false);
+        },
+        wheel ? 240 : 400,
+      );
       child.onExit(() => {
         if (!finished) finish(true);
         else if (linger) linger();
@@ -163,7 +184,7 @@ enabled = false
         finished = true;
         clearTimeout(timer);
         clearInterval(interval);
-        const output = snapshot();
+        const output = wheel ? snapshots.join('\n--- frame ---\n') : snapshot();
         if (graphics) fs.writeFileSync(path.join(home, label + '.vt'), vt);
         fs.writeFileSync(path.join(home, label + '.txt'), output);
         const complete = () => {
@@ -263,6 +284,39 @@ enabled = false
     }
     console.log(
       'PASS Sixel, scroll, resume, resize and input through ConPTY with emulated terminal responses',
+    );
+    const fixture = fs.readFileSync(path.join(root, 'examples/scroll.md'), 'utf8').replaceAll('\r', '');
+    const grid = fixture.slice(fixture.indexOf('| 语法'), fixture.indexOf('## 登录流程')).trim();
+    text = fixture + '\n\n' + grid + '\n\nEND-DEMO';
+    const wheel = await screenTest('sixel-wheel', process.execPath, [cli, 'please display fixture']);
+    const vt = fs.readFileSync(path.join(home, 'sixel-wheel.vt'), 'utf8');
+    assert.match(wheel, /Back to bottom/);
+    assert.match(wheel, /用户认证时序图/);
+    assert.match(wheel, /登录流程/);
+    assert.match(wheel, /电商下单流程/);
+    assert.doesNotMatch(
+      wheel,
+      /~[a-f0-9]{10}|^ +[0-9.]{1,3}~? *$|提交认证请求|提示验证失败|\[Mermaid\]/m,
+    );
+    const { render } = await import('../src/stream.js');
+    const expected = render(grid)
+      .split('\n')
+      .filter((s) => s.startsWith('│'));
+    const seen = wheel
+      .split('\n')
+      .map((s) => s.trim())
+      .filter((s) => s.startsWith('│'));
+    for (const line of seen) assert.ok(expected.includes(line), `Damaged table row: ${line}`);
+    for (const line of expected) assert.ok(seen.includes(line), `Missing table row: ${line}`);
+    const pixels = [...vt.matchAll(/\x1bP0;1;q"1;1;(\d+);(\d+)/g)];
+    assert.ok(new Set(pixels.map((m) => m[1])).size >= 3);
+    assert.ok(pixels.every((m) => +m[2] <= 34 * 20));
+    console.log(
+      'PASS default TUI mouse wheel up/down:',
+      seen.length,
+      'CJK rows,',
+      pixels.length,
+      'Sixel bands',
     );
     run(['disable', ...profileArgs]);
     assert.equal(fs.readFileSync(ps1, 'utf8'), '# temporary integration fixture');
