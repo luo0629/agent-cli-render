@@ -1,8 +1,14 @@
 {
   "name": "codex-render",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Render Mermaid diagrams and Markdown tables inline in Codex CLI on Windows (unofficial).",
-  "keywords": ["codex", "mermaid", "markdown", "sixel", "windows-terminal"],
+  "keywords": [
+    "codex",
+    "mermaid",
+    "markdown",
+    "sixel",
+    "windows-terminal"
+  ],
   "homepage": "https://github.com/luo0629/codex-render#readme",
   "bugs": "https://github.com/luo0629/codex-render/issues",
   "publishConfig": {

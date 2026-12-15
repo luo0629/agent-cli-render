@@ -5,7 +5,8 @@ import { configPath, initConfig, loadConfig, validate } from '../src/config.js';
 import { findCodex, interactive, native, bridge, version } from '../src/bridge.js';
 import { profilePath, manageProfile } from '../src/profile.js';
 import { render } from '../src/stream.js';
-const help = `codex-render 0.4.4  •  非官方 Codex CLI 终端增强工具
+const pkgVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+const help = `codex-render ${pkgVersion}  •  非官方 Codex CLI 终端增强工具
   codex-render [--graphics auto|sixel|off] [--no-alt-screen] ["提示词"]
   codex-render [--theme auto|dark|light] [--scale 0.75..1.5]
   codex-render resume [--last | 会话 ID]
@@ -64,7 +65,7 @@ async function main(args) {
   const integration = cmd === '--as-codex';
   if (!integration) {
     if (['-h', '--help'].includes(cmd)) return console.log(help);
-    if (cmd === '--version') return console.log('codex-render 0.4.4');
+    if (cmd === '--version') return console.log(`codex-render ${pkgVersion}`);
     if (cmd === '--check') {
       const exe = findCodex();
       const cfg = loadConfig();
