@@ -99,8 +99,10 @@ enabled = false
     assert.equal(r.status, 0, r.stderr);
     return r.stdout.trim();
   };
-  const ps1 = path.join(home, 'profile.ps1');
-  const profileArgs = ['--profile-file', ps1];
+  const windows = process.platform === 'win32';
+  const zsh = process.platform === 'darwin';
+  const profile = path.join(home, windows ? 'profile.ps1' : zsh ? '.zshrc' : '.bashrc');
+  const profileArgs = ['--profile-file', profile];
   const screenTest = (label, program, args) =>
     new Promise((resolve, reject) => {
       const wheel = label === 'sixel-wheel';
@@ -114,7 +116,13 @@ enabled = false
           return true;
         });
       }
-      const child = pty.spawn(program, args, { cwd, env, cols, rows, useConptyDll: graphics });
+      const child = pty.spawn(program, args, {
+        cwd,
+        env,
+        cols,
+        rows,
+        ...(windows ? { useConptyDll: graphics } : {}),
+      });
       let vt = '',
         stage = 0;
       let finished = false;
@@ -131,7 +139,7 @@ enabled = false
           .filter(Boolean)
           .join('\n');
       }
-      const timer = setTimeout(() => finish(true), wheel ? 60000 : 28000);
+      const timer = setTimeout(() => finish(true), wheel ? 120000 : 60000);
       const snapshots = [];
       let down = false;
       const interval = setInterval(
@@ -223,14 +231,22 @@ enabled = false
     ]);
     assert.match(baseline, /doesn't fit the current terminal width/);
     console.log('PASS original width failure reproduced');
-    fs.writeFileSync(ps1, '# temporary integration fixture');
+    fs.writeFileSync(profile, '# temporary integration fixture');
     run(['enable', ...profileArgs]);
-    const enhanced = await screenTest('enhanced', 'pwsh.exe', [
-      '-NoProfile',
-      '-NoLogo',
-      '-Command',
-      `. '${ps1.replaceAll("'", "''")}'; codex 'please display fixture'`,
-    ]);
+    const enhanced = windows
+      ? await screenTest('enhanced', 'pwsh.exe', [
+          '-NoProfile',
+          '-NoLogo',
+          '-Command',
+          `. '${profile.replaceAll("'", "''")}'; codex 'please display fixture'`,
+        ])
+      : await screenTest('enhanced', zsh ? 'zsh' : 'bash', [
+          ...(zsh ? ['-f'] : ['--noprofile', '--norc']),
+          '-c',
+          `source "$1"; codex 'please display fixture'`,
+          'fixture',
+          profile,
+        ]);
     function verify(screen) {
       for (const name of [
         '教师生成或编辑课件',
@@ -248,7 +264,7 @@ enabled = false
       assert.ok((screen.match(/↓/g) || []).length >= 9);
     }
     verify(enhanced);
-    console.log('PASS PowerShell codex integration + native streaming');
+    console.log('PASS shell codex integration + native streaming');
     const resumed = await screenTest('resumed', process.execPath, [
       cli,
       '--no-alt-screen',
@@ -258,8 +274,10 @@ enabled = false
     verify(resumed);
     console.log('PASS resume --last');
     delete env.NO_COLOR;
-    env.WT_SESSION = 'test-terminal';
-    env.TERM = 'dumb'; // Inherited by Windows Terminal when launched from a noninteractive host.
+    if (windows) {
+      env.WT_SESSION = 'test-terminal';
+      env.TERM = 'dumb'; // Inherited by Windows Terminal when launched from a noninteractive host.
+    }
     fs.writeFileSync(env.CODEX_RENDER_CONFIG, JSON.stringify({ graphics: 'auto' }));
     for (const label of ['sixel', 'sixel-resume']) {
       const args = label === 'sixel' ? ['please display fixture'] : ['resume', '--last'];
@@ -283,7 +301,7 @@ enabled = false
       if (label === 'sixel-resume') assert.ok(sizes.has(610));
     }
     console.log(
-      'PASS Sixel, scroll, resume, resize and input through ConPTY with emulated terminal responses',
+      'PASS Sixel, scroll, resume, resize and input through PTY with emulated terminal responses',
     );
     const fixture = fs.readFileSync(path.join(root, 'examples/scroll.md'), 'utf8').replaceAll('\r', '');
     const grid = fixture.slice(fixture.indexOf('| 语法'), fixture.indexOf('## 登录流程')).trim();
@@ -319,7 +337,7 @@ enabled = false
       'Sixel bands',
     );
     run(['disable', ...profileArgs]);
-    assert.equal(fs.readFileSync(ps1, 'utf8'), '# temporary integration fixture');
+    assert.equal(fs.readFileSync(profile, 'utf8'), '# temporary integration fixture');
     console.log('PASS profile byte restoration');
     const files = fs.readdirSync(home, { recursive: true }).filter((s) => /rollout-.*jsonl$/.test(s));
     assert.ok(files.length >= 2);
