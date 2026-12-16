@@ -28,40 +28,36 @@
 
 ## 快速开始
 
-需要 Node.js ≥ 22.12。按需安装 Codex CLI 或 Claude Code；仅预览 Markdown 时，两者都不需要。
+需要 Node.js ≥ 22.12，以及 Codex CLI 或 Claude Code（≥ 2.1.152）。
 
 ```sh
 npm install -g agent-cli-render
 ```
 
-选择一个 CLI 启动（`agent-render` 是 `agent-cli-render` 的简写）：
+选择你常用的工具启动：
 
 ```sh
-agent-render codex     # 启动 Codex CLI
-agent-render claude    # 启动 Claude Code
+agent-render codex     # Codex CLI
+agent-render claude    # Claude Code
 ```
 
-运行 `agent-render doctor` 可检查 CLI 安装情况和终端图形支持。
+启动后试着问：**用 Mermaid 画一个用户登录流程图。**
 
-| CLI | 增强方式 | 使用示例 |
-| :--- | :--- | :--- |
-| Codex CLI | 官方 `app-server` + `--remote`，支持重新渲染历史回复 | `agent-cli-render codex resume --last` |
-| Claude Code ≥ 2.1.152 | 官方 `MessageDisplay` Hook，处理本次会话中新生成的助手回复 | `agent-cli-render claude --continue` |
+如果只看到文字，退出会话后运行 `agent-render graphics-test`，检查终端能否显示图片。
 
-支持 Sixel 或 Kitty 的终端可显示内联图片，其他终端保留文字排版。运行 `agent-cli-render graphics-test` 离线试画。**渲染选项放在 CLI 名之前**，例如 `agent-cli-render --graphics off claude --model sonnet`。CLI 名之后的参数交给官方程序。`agent-cli-render --native claude` 可完全绕过增强。
+<details>
+<summary>想继续用原来的 codex 或 claude 命令？</summary>
 
-Claude Code 的显示 Hook 仅在启动时通过 `--settings` 临时加载，不写入 `~/.claude/settings.json`。旧版本、`-p`、已有 `--settings`、帮助、管理命令、管道和无法确认兼容的参数均走原版。组织策略禁用 Hook 时可能只显示原文。需要渲染非交互 Markdown 时，显式使用 `claude -p "用表格对比两种排序算法" | agent-cli-render pipe`。
-
-### 保留原来的 `codex` / `claude` 命令（可选）
+按需运行其中一条命令，然后重新打开终端：
 
 ```sh
-agent-render enable codex        # 只接入 Codex
-agent-render enable claude       # 只接入 Claude Code
-# 或者一次接入已安装的两个 CLI：agent-cli-render enable --all
-agent-render status --all
+agent-render enable codex
+agent-render enable claude
 ```
 
-重新打开终端后，直接使用 `codex` 或 `claude`。工具会先备份 Shell 配置，不改官方程序。可以追加 `--profile-file` 指定 `$PROFILE.CurrentUserAllHosts`、`~/.zshrc` 或 `~/.bashrc`。可分别执行 `agent-cli-render disable claude` 或 `agent-cli-render disable codex`。卸载前请先运行 `agent-cli-render disable --all`，重开终端，再运行 `npm uninstall -g agent-cli-render`。
+工具会先备份再修改 Shell 配置。要恢复原来的命令，运行 `agent-render disable --all` 并重开终端。卸载前也请先恢复，再运行 `npm uninstall -g agent-cli-render`。
+
+</details>
 
 ## 渲染示例
 
@@ -77,16 +73,18 @@ agent-render status --all
 
 | 场景 | 命令 |
 | :--- | :--- |
-| 重新渲染上次会话 | `agent-cli-render resume --last` |
-| 离线预览本地 Markdown | `agent-cli-render preview ./design.md` |
-| 将图表缩放比例设为 90% | `agent-cli-render --scale 0.9` |
-| 强制使用浅色 / 深色主题 | `agent-cli-render --theme light` |
-| 关闭图形，仅保留文字排版 | `agent-cli-render --graphics off` |
-| 用原版界面查看原始回复 | `agent-cli-render --native resume --last` |
+| 检查安装和终端支持 | `agent-render doctor` |
+| 继续上次 Claude Code 会话 | `agent-render claude --continue` |
+| 继续上次 Codex 会话 | `agent-render codex resume --last` |
+| 离线预览本地 Markdown | `agent-render preview ./design.md` |
+| 将图表缩放比例设为 90% | `agent-render --scale 0.9` |
+| 强制使用浅色 / 深色主题 | `agent-render --theme light` |
+| 关闭图形，仅保留文字排版 | `agent-render --graphics off` |
+| 用原版界面查看原始回复 | `agent-render --native resume --last` |
 
 ## 配置
 
-运行 `agent-cli-render config init` 创建配置文件（`~/.agent-cli-render/config.json`），运行 `agent-cli-render config` 查看当前生效值：
+运行 `agent-render config init` 创建配置文件（`~/.agent-cli-render/config.json`），运行 `agent-render config` 查看当前生效值：
 
 ```json
 {

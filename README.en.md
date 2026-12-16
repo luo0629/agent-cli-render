@@ -28,40 +28,36 @@
 
 ## Quick Start
 
-Requires Node.js ≥ 22.12. Install only the CLI you use. Offline Markdown preview needs neither Codex CLI nor Claude Code.
+You need Node.js ≥ 22.12 and either Codex CLI or Claude Code (≥ 2.1.152).
 
 ```sh
 npm install -g agent-cli-render
 ```
 
-Start either CLI using `agent-render`, the short form of `agent-cli-render`:
+Start the CLI you use:
 
 ```sh
-agent-render codex     # Start Codex CLI
-agent-render claude    # Start Claude Code
+agent-render codex     # Codex CLI
+agent-render claude    # Claude Code
 ```
 
-Run `agent-render doctor` to check installed CLIs and terminal graphics support.
+Try asking: **Draw a user login flowchart in Mermaid.**
 
-| CLI | Integration | Example |
-| :--- | :--- | :--- |
-| Codex CLI | Official `app-server` + `--remote`, including history replay | `agent-cli-render codex resume --last` |
-| Claude Code ≥ 2.1.152 | Official `MessageDisplay` hook for newly generated assistant messages | `agent-cli-render claude --continue` |
+If you only see text, exit the session and run `agent-render graphics-test` to check whether your terminal can display images.
 
-Run `agent-cli-render graphics-test` for an offline Sixel / Kitty check. Other terminals keep text formatting. **Place renderer options before the CLI name**, e.g. `agent-cli-render --graphics off claude --model sonnet`. Arguments after that name belong to the official CLI. Use `agent-cli-render --native claude` to bypass rendering.
+<details>
+<summary>Prefer to keep using the codex or claude command?</summary>
 
-The Claude adapter supplies session-only settings without editing `~/.claude/settings.json`. Older versions, `-p`, existing `--settings`, help, management commands, redirections and unrecognized options run natively. Managed policies may disable hooks. To render plain Markdown output explicitly, use `claude -p "Compare two algorithms in a table" | agent-cli-render pipe`.
-
-### Keep the `codex` and `claude` commands (optional)
+Run the command for your CLI, then reopen your terminal:
 
 ```sh
 agent-render enable codex
 agent-render enable claude
-# Or enable all installed CLIs: agent-cli-render enable --all
-agent-render status --all
 ```
 
-Reopen your terminal. The installer backs up the shell profile first. To choose a profile, append `--profile-file` and `$PROFILE.CurrentUserAllHosts`, `~/.bashrc` or `~/.zshrc`. Disable either CLI independently with `agent-cli-render disable claude` or `agent-cli-render disable codex`. Before uninstalling, run `agent-cli-render disable --all`, reopen the shell, then run `npm uninstall -g agent-cli-render`.
+Agent CLI Render backs up your shell profile before editing it. To restore the original commands, run `agent-render disable --all` and reopen your terminal. Do this before uninstalling with `npm uninstall -g agent-cli-render`.
+
+</details>
 
 ## Example
 
@@ -77,16 +73,18 @@ Tables align CJK, Latin, and emoji columns by true terminal width, and automatic
 
 | Task | Command |
 | :--- | :--- |
-| Re-render the last session | `agent-cli-render resume --last` |
-| Preview a local Markdown file offline | `agent-cli-render preview ./design.md` |
-| Scale diagrams to 90% | `agent-cli-render --scale 0.9` |
-| Force light / dark theme | `agent-cli-render --theme light` |
-| Keep text formatting without graphics | `agent-cli-render --graphics off` |
-| View original source in official CLI | `agent-cli-render --native resume --last` |
+| Check your setup and terminal support | `agent-render doctor` |
+| Resume the last Claude Code session | `agent-render claude --continue` |
+| Resume the last Codex session | `agent-render codex resume --last` |
+| Preview a local Markdown file offline | `agent-render preview ./design.md` |
+| Scale diagrams to 90% | `agent-render --scale 0.9` |
+| Force light / dark theme | `agent-render --theme light` |
+| Keep text formatting without graphics | `agent-render --graphics off` |
+| View original source in official CLI | `agent-render --native resume --last` |
 
 ## Configuration
 
-Run `agent-cli-render config init` to create `~/.agent-cli-render/config.json` (or override with `AGENT_CLI_RENDER_CONFIG`), and `agent-cli-render config` to inspect active settings:
+Run `agent-render config init` to create `~/.agent-cli-render/config.json` (or override with `AGENT_CLI_RENDER_CONFIG`), and `agent-render config` to inspect active settings:
 
 ```json
 {
