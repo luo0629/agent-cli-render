@@ -133,7 +133,7 @@ export class Overlay {
     this.occupied = new Map();
     for (let y = 0; y < term.rows - 1; y++) {
       const text = b.getLine(b.baseY + y)?.translateToString(true) || '';
-      const m = /^([ •]*)~([0-9a-f]{10})\.(\d{2})~$/.exec(text);
+      const m = /^([ •●]*)~([0-9a-f]{10})\.(\d{2})~$/.exec(text);
       if (!m) continue;
       const item = this.pictures.byId.get(m[2]);
       const x = m[1].length,

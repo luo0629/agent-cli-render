@@ -4,19 +4,7 @@ import readline from 'node:readline';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createFilter } from './protocol.js';
 export { findCodex, version, interactive } from './launcher.js';
-export function native({ exe, launcher }, args) {
-  const p = spawn(launcher ? process.execPath : exe, launcher ? [launcher, ...args] : args, {
-    stdio: 'inherit',
-  });
-  p.once('error', (e) => {
-    console.error(e.message);
-    process.exitCode = 1;
-  });
-  p.once('exit', (code, signal) => {
-    if (signal && process.platform !== 'win32') process.kill(process.pid, signal);
-    else process.exitCode = code ?? 1;
-  });
-}
+export { native } from './native.js';
 export function bridge(exe, args, cfg, terminal, serverArgs = ['--stdio']) {
   const key = crypto.randomBytes(32).toString('hex');
   const wss = new WebSocketServer({
@@ -41,15 +29,15 @@ export function bridge(exe, args, cfg, terminal, serverArgs = ['--stdio']) {
         if (backend.exitCode === null) backend.kill();
       }, 1500).unref();
     }
-    if (message) console.error('codex-render: ' + message);
+    if (message) console.error('agent-cli-render: ' + message);
     process.exitCode = code;
     setTimeout(() => process.exit(code), 2300).unref();
   }
   wss.on('error', (e) => stop(1, e.message));
   wss.once('listening', () => {
     const address = 'ws://127.0.0.1:' + wss.address().port;
-    const params = ['--remote', address, '--remote-auth-token-env', 'CODEX_RENDER_LOCAL', ...args];
-    const env = { ...process.env, CODEX_RENDER_LOCAL: key };
+    const params = ['--remote', address, '--remote-auth-token-env', 'AGENT_CLI_RENDER_LOCAL', ...args];
+    const env = { ...process.env, AGENT_CLI_RENDER_LOCAL: key };
     if (terminal) {
       try {
         tui = terminal(exe, params, env);
@@ -79,7 +67,7 @@ export function bridge(exe, args, cfg, terminal, serverArgs = ['--stdio']) {
       if (!stopping && ws.readyState === WebSocket.OPEN) {
         if (code)
           console.error(
-            `codex-render: app-server exited (${code}); check codex-render --check or retry manually with --native.`,
+            `agent-cli-render: app-server exited (${code}); check agent-cli-render --check or retry manually with --native.`,
           );
         ws.close();
       }

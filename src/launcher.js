@@ -1,68 +1,24 @@
 import { spawnSync } from 'node:child_process';
-import {
-  constants,
-  accessSync,
-  openSync,
-  closeSync,
-  readSync,
-  realpathSync,
-  statSync,
-  existsSync,
-} from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const self = fileURLToPath(new URL('../bin/codex-render.js', import.meta.url));
+import { executable, binary } from './native.js';
 const targets = { win32: 'pc-windows-msvc', linux: 'unknown-linux-musl', darwin: 'apple-darwin' };
 const cpus = { x64: 'x86_64', arm64: 'aarch64' };
-function executable(file) {
-  try {
-    if (!statSync(file, { throwIfNoEntry: false })?.isFile()) return false;
-    accessSync(file, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-// Resolve Homebrew and standalone links, but don't mistake a shell function's
-// wrapper script (possibly codex-render itself) for the official binary.
-function binary(file, platform) {
-  if (!executable(file)) return;
-  let fd;
-  try {
-    const real = realpathSync(file);
-    if (real === realpathSync(self) || real === realpathSync(process.execPath)) return;
-    fd = openSync(real, 'r');
-    const bytes = Buffer.alloc(4);
-    if (readSync(fd, bytes) !== 4) return;
-    const magic = bytes.toString('hex');
-    if (
-      platform === 'win32'
-        ? magic.startsWith('4d5a')
-        : platform === 'linux'
-          ? magic === '7f454c46'
-          : ['cffaedfe', 'feedfacf', 'cafebabe', 'bebafeca', 'cafebabf', 'bfbafeca'].includes(magic)
-    )
-      return real;
-  } catch {
-    /* Continue through PATH if a link is missing or unreadable. */
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
 export function locateCodex(
   search = process.env.PATH,
   platform = process.platform,
   arch = process.arch,
-  override = process.env.CODEX_RENDER_CODEX_BIN,
+  override = process.env.AGENT_CLI_RENDER_CODEX_BIN ??
+    process.env.AI_RENDER_CODEX_BIN ??
+    process.env.CODEX_RENDER_CODEX_BIN,
 ) {
   if (override) {
     const exe = path.isAbsolute(override) && binary(override, platform);
     if (!exe)
       throw Error(
-        'CODEX_RENDER_CODEX_BIN must be an absolute path to a native Codex executable (not a script).',
+        'AGENT_CLI_RENDER_CODEX_BIN must be an absolute path to a native Codex executable (not a script).',
       );
-    return { exe, kind: 'CODEX_RENDER_CODEX_BIN' };
+    return { exe, kind: 'AGENT_CLI_RENDER_CODEX_BIN' };
   }
   const target = targets[platform],
     cpu = cpus[arch];
@@ -101,7 +57,7 @@ export function locateCodex(
     }
   }
   throw Error(
-    `Cannot locate Codex on PATH (${platform}-${arch}). Set CODEX_RENDER_CODEX_BIN or run npm install -g @openai/codex.`,
+    `Cannot locate Codex on PATH (${platform}-${arch}). Set AGENT_CLI_RENDER_CODEX_BIN or run npm install -g @openai/codex.`,
   );
 }
 export const findCodex = (...args) => locateCodex(...args).exe;

@@ -6,7 +6,7 @@ const fs = require('node:fs'),
 const pty = require('node-pty'),
   { Terminal } = require('@xterm/headless');
 const root = path.resolve(__dirname, '..');
-const cli = path.resolve(process.env.RENDER_CLI || path.join(root, 'bin/codex-render.js'));
+const cli = path.resolve(process.env.RENDER_CLI || path.join(root, 'bin/agent-cli-render.js'));
 const work = path.join(root, 'work');
 fs.mkdirSync(work, { recursive: true });
 const home = fs.mkdtempSync(path.join(work, 'native-'));
@@ -91,9 +91,9 @@ enabled = false
   fs.writeFileSync(path.join(home, 'config.toml'), config);
   const env = { ...process.env, CODEX_HOME: home, NO_COLOR: '1', TERM: 'xterm-256color' };
   for (const k of Object.keys(env)) if (/^(OPENAI_|CODEX_(?!HOME)|AZURE_)/i.test(k)) delete env[k];
-  env.CODEX_RENDER_CONFIG = path.join(home, 'config.json');
+  env.AGENT_CLI_RENDER_CONFIG = path.join(home, 'config.json');
 
-  fs.writeFileSync(env.CODEX_RENDER_CONFIG, JSON.stringify({ graphics: 'off' }));
+  fs.writeFileSync(env.AGENT_CLI_RENDER_CONFIG, JSON.stringify({ graphics: 'off' }));
   const run = (args) => {
     const r = spawnSync(process.execPath, [cli, ...args], { env, cwd, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
@@ -320,7 +320,7 @@ enabled = false
       env.WT_SESSION = 'test-terminal';
       env.TERM = 'dumb'; // Inherited by Windows Terminal when launched from a noninteractive host.
     }
-    fs.writeFileSync(env.CODEX_RENDER_CONFIG, JSON.stringify({ graphics: 'auto' }));
+    fs.writeFileSync(env.AGENT_CLI_RENDER_CONFIG, JSON.stringify({ graphics: 'auto' }));
     for (const label of ['sixel', 'sixel-resume']) {
       const args = label === 'sixel' ? ['please display fixture'] : ['resume', '--last'];
       const inline = await screenTest(label, process.execPath, [cli, '--no-alt-screen', ...args]);

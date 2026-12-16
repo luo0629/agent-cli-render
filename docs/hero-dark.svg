@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 402 76" width="402" height="76" role="img" aria-label="Codex Render">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 498 76" width="498" height="76" role="img" aria-label="Agent CLI Render">
   <g stroke-linejoin="round" stroke-width="3">
     <path fill="#56d7c7" stroke="#56d7c7" d="m6 60 29-29 10 10-29 29z"/>
     <path fill="#1db693" stroke="#1db693" d="m6 22 10-10 29 29-10 10z"/>
     <path fill="#56d7c7" stroke="#56d7c7" d="M40 59h26v10H30z"/>
   </g>
-  <text x="84" y="60" fill="#eef4f8" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="51" font-weight="700" letter-spacing="-2" textLength="310" lengthAdjust="spacingAndGlyphs">Codex Render</text>
+  <text x="84" y="60" fill="#eef4f8" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="51" font-weight="700" letter-spacing="-2" textLength="405" lengthAdjust="spacingAndGlyphs">Agent CLI Render</text>
 </svg>

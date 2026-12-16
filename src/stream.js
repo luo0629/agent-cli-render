@@ -18,6 +18,14 @@ export class MarkdownStream {
     this.block = null;
     this.paragraph = false;
   }
+  // Renderers which own the terminal need no Markdown fences around generated output.
+  formatBlock(text, original) {
+    if (text === original || !this.cfg.plainBlocks) return text;
+    return text.replace(/^(`{3,})text\n([\s\S]*?)\n\1(?=\r?$)/gm, '$2');
+  }
+  pendingSource() {
+    return (this.block?.raw ?? '') + this.tail;
+  }
   finish() {
     const b = this.block;
     if (!b) return '';
@@ -27,12 +35,13 @@ export class MarkdownStream {
     const body = eol ? raw.slice(0, -eol.length) : raw;
     const w = available(this.cfg, this.columns());
     try {
-      if (b.kind === 'table') return table(b.rows, w, this.cfg.tables, body) + eol;
-      if (b.kind === 'alert') return alertBlock(body, w) + eol;
+      const formatted = (text) => this.formatBlock(text, body) + eol;
+      if (b.kind === 'table') return formatted(table(b.rows, w, this.cfg.tables, body));
+      if (b.kind === 'alert') return formatted(alertBlock(body, w));
       if ((b.kind === 'mermaid' || b.kind === 'math') && b.closed) {
         const source = body.slice(body.indexOf('\n') + 1, body.lastIndexOf('\n')).replace(/\r$/, '');
-        if (b.kind === 'math') return (this.cfg.picture(source, w, 'math') || body) + eol;
-        return diagram(source, w, this.cfg, body) + eol;
+        if (b.kind === 'math') return formatted(this.cfg.picture(source, w, 'math') || body);
+        return formatted(diagram(source, w, this.cfg, body));
       }
     } catch {
       /* Preserve the complete source on unsupported input. */
@@ -110,7 +119,7 @@ export class MarkdownStream {
             available(this.cfg, this.columns()),
             expr ? 'math' : 'image',
           );
-          if (image) return prefix + image + raw.slice(s.length);
+          if (image) return prefix + this.formatBlock(image, s) + raw.slice(s.length);
         } catch {
           /* Keep original markup if rasterization fails. */
         }

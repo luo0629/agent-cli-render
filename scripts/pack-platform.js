@@ -19,7 +19,7 @@ const target = `${platform}-${arch}`;
 const suffix = { win32: '-msvc', linux: '-gnu', darwin: '' }[platform];
 const binding = `@resvg/resvg-js-${target}${suffix}`;
 const output = resolve('dist');
-const stage = mkdtempSync(join(tmpdir(), 'codex-render-pack-'));
+const stage = mkdtempSync(join(tmpdir(), 'agent-cli-render-pack-'));
 function pack(cwd, ...args) {
   const result = execFileSync(
     process.execPath,

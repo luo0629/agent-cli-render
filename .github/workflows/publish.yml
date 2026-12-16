@@ -30,10 +30,10 @@ jobs:
         id: check
         shell: pwsh
         env:
-          NPM_PUBLISH_ENABLED: ${{ vars.NPM_PUBLISH_ENABLED }}
+          AGENT_CLI_RENDER_NPM_PUBLISH_ENABLED: ${{ vars.AGENT_CLI_RENDER_NPM_PUBLISH_ENABLED }}
         run: |
           $pkg = Get-Content package.json -Raw | ConvertFrom-Json
-          if ($pkg.name -cne 'codex-render' -or $pkg.private) { throw 'Unexpected package identity' }
+          if ($pkg.name -cne 'agent-cli-render' -or $pkg.private) { throw 'Unexpected package identity' }
           $version = $pkg.version
           if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
             throw 'Tag must be v followed by the exact package version'
@@ -46,7 +46,7 @@ jobs:
           if ($isStable -and $isPublishTrigger) {
             $prevEap = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
-            $existing = npm view "codex-render@$version" version --registry=https://registry.npmjs.org/ 2>$null
+            $existing = npm view "agent-cli-render@$version" version --registry=https://registry.npmjs.org/ 2>$null
             $viewExit = $LASTEXITCODE
             $global:LASTEXITCODE = 0
             $ErrorActionPreference = $prevEap
@@ -55,8 +55,8 @@ jobs:
             }
           }
           $shouldPublish = (
-            $env:GITHUB_REPOSITORY -eq 'luo0629/codex-render' -and
-            $env:NPM_PUBLISH_ENABLED -eq 'true' -and
+            $env:GITHUB_REPOSITORY -eq 'luo0629/agent-cli-render' -and
+            $env:AGENT_CLI_RENDER_NPM_PUBLISH_ENABLED -eq 'true' -and
             $isStable -and
             $isPublishTrigger -and
             -not $alreadyPublished
@@ -137,11 +137,18 @@ jobs:
       - name: Exercise real Codex against an isolated local model fixture
         if: matrix.target == 'linux-x64' || matrix.target == 'darwin-arm64' || matrix.target == 'win32-x64'
         run: npm run test:e2e
+      - name: Exercise Claude Code with an isolated local model fixture
+        if: matrix.target == 'win32-x64'
+        shell: pwsh
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.348 --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run test:claude
       - name: Check current Codex CLI compatibility with the same local fixture
         if: matrix.target == 'linux-x64'
         run: |
           npm install -g @openai/codex@latest --no-audit --no-fund
-          node bin/codex-render.js --check
+          node bin/agent-cli-render.js --check
           npm run test:e2e
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -159,7 +166,7 @@ jobs:
       contents: write
       id-token: write
     concurrency:
-      group: npm-codex-render-${{ needs.package.outputs.version }}
+      group: npm-agent-cli-render-${{ needs.package.outputs.version }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -193,7 +200,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          npm publish "./dist/codex-render-${VERSION}.tgz" --access public --ignore-scripts --provenance --registry=https://registry.npmjs.org/
+          npm publish "./dist/agent-cli-render-${VERSION}.tgz" --access public --ignore-scripts --provenance --registry=https://registry.npmjs.org/
       - name: Create GitHub Release with six offline packages
         shell: bash
         env:

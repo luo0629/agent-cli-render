@@ -1,11 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.svg">
-    <img src="docs/hero.svg" width="332" alt="Codex Render">
+    <img src="docs/hero.svg" width="434" alt="Agent CLI Render">
   </picture>
 </p>
 
-<p align="center">在 Codex CLI 的回复里直接看 Mermaid 图、对齐表格与提示块，无需切换窗口。</p>
+<p align="center">在 Codex CLI 和 Claude Code 的回复里直接看 Mermaid 图、对齐表格与提示块，无需切换窗口。</p>
 
 <p align="center"><strong>Windows · Linux · macOS</strong> &nbsp;|&nbsp; x64 · ARM64</p>
 
@@ -28,39 +28,52 @@
 
 ## 快速开始
 
-> [!NOTE]
-> **运行环境**：Windows、Linux（glibc）或 macOS，支持 x64 和 ARM64。需要 Node.js ≥ 22.12 和官方 Codex CLI（npm、Homebrew 或独立可执行文件）。图形模式自动使用系统字体，需要支持 Sixel 或 Kitty 图形协议的终端；未探测到支持时保留文字排版。
+需要 Node.js ≥ 22.12 和你要使用的官方 CLI。只用 Claude Code 不需要安装 Codex，反之亦然。仅预览 Markdown 不需要安装任何 AI CLI。
+
+**Agent CLI Render** 原名 `codex-render`。npm 包名是 `agent-cli-render`，安装后可用 `agent-render` 作为命令简写。
+
+**从 npm 安装**（新包发布后可用）：
 
 ```sh
-npm install -g codex-render
-codex-render graphics-test    # 离线预览登录流程图，验证图形支持
-codex-render                  # 启动 Codex 会话
+npm install -g agent-cli-render
 ```
 
-> [!TIP]
-> 若仅显示字符框，可运行 `codex-render --check` 检查 Codex 版本、接口、系统字体和终端图形协议。
-
-### 用原来的 `codex` 命令启动（可选）
-
-不想每次都输入 `codex-render`？运行下面命令后**重开终端**，之后直接运行 `codex` 或 `codex resume --last` 就会自动启用渲染增强：
+**从源码安装**（首次发布前可用）：下载本仓库，在项目根目录运行：
 
 ```sh
-codex-render enable
-
-# 若系统有多个 Shell 需手动指定配置文件（可选）：
-# codex-render enable --profile-file $PROFILE.CurrentUserAllHosts  # Windows PowerShell
-# codex-render enable --profile-file ~/.zshrc                      # macOS / Linux Zsh
-# codex-render enable --profile-file ~/.bashrc                     # Linux Bash
+npm pack --ignore-scripts
+npm install -g ./agent-cli-render-0.5.0.tgz
 ```
 
-该命令会自动适配当前终端，写入前先备份原配置文件，不修改官方程序。
+检查环境，然后选择一个 CLI 启动：
 
-**启用后仍使用官方 `codex` 的命令和参数**，例如 `codex -m gpt-5 -C . --search`、`codex resume --last`。参数不会被当成 `codex-render` 的管理命令。升级后可再运行一次 `codex-render enable` 来更新接入片段。
+```sh
+agent-render doctor              # 查看两个 CLI 的安装、接入方式和图形支持
+agent-render codex               # 启动 Codex；也可以直接运行 agent-cli-render
+agent-render claude              # 启动 Claude Code
+```
 
-- 兼容的交互会话启用增强。`exec`、帮助、管道、重定向和未知选项交给官方 CLI。沙箱、额外目录、自定义远程连接等无法保证等价的调用（如 `-s`、`--add-dir`、`--remote`）也使用原版，不删除参数来强行画图。参数是否有效以你安装的 Codex 为准。用 `codex-render --check -m gpt-5` 预判交互启动方式，不会执行该命令。
-- 可用 `CODEX_RENDER_CODEX_BIN` 指定官方原生程序的绝对路径；`CODEX_RENDER_DEBUG=1` 可查看交互调用改用原版的原因。渲染设置请用 `codex-render config` 查看，而不是传给 `codex`。
+| CLI | 增强方式 | 使用示例 |
+| :--- | :--- | :--- |
+| Codex CLI | 官方 `app-server` + `--remote`，支持重新渲染历史回复 | `agent-cli-render codex resume --last` |
+| Claude Code ≥ 2.1.152 | 官方 `MessageDisplay` Hook，处理本次会话中新生成的助手回复 | `agent-cli-render claude --continue` |
 
-> 需要取消或卸载时，运行 `codex-render disable`（重开终端恢复原版），再执行 `npm uninstall -g codex-render`。
+支持 Sixel 或 Kitty 的终端可显示内联图片，其他终端保留文字排版。运行 `agent-cli-render graphics-test` 离线试画。**渲染选项放在 CLI 名之前**，例如 `agent-cli-render --graphics off claude --model sonnet`。CLI 名之后的参数交给官方程序。`agent-cli-render --native claude` 可完全绕过增强。
+
+Claude Code 的显示 Hook 仅在启动时通过 `--settings` 临时加载，不写入 `~/.claude/settings.json`。旧版本、`-p`、已有 `--settings`、帮助、管理命令、管道和无法确认兼容的参数均走原版。组织策略禁用 Hook 时可能只显示原文。需要渲染非交互 Markdown 时，显式使用 `claude -p "用表格对比两种排序算法" | agent-cli-render pipe`。
+
+### 保留原来的 `codex` / `claude` 命令（可选）
+
+```sh
+agent-render enable codex        # 只接入 Codex
+agent-render enable claude       # 只接入 Claude Code
+# 或者一次接入已安装的两个 CLI：agent-cli-render enable --all
+agent-render status --all
+```
+
+重新打开终端后，直接使用 `codex` 或 `claude`。工具会先备份 Shell 配置，不改官方程序。可以追加 `--profile-file` 指定 `$PROFILE.CurrentUserAllHosts`、`~/.zshrc` 或 `~/.bashrc`。可分别执行 `agent-cli-render disable claude` 或 `agent-cli-render disable codex`。卸载前请先运行 `agent-cli-render disable --all`，重开终端，再运行 `npm uninstall -g agent-cli-render`。
+
+**从旧版迁移**：用过 `codex-render` 的用户先运行 `agent-render disable codex`，再运行 `agent-render enable codex`。用过 `ai-render` 的用户可直接运行 `agent-render enable --all` 更新托管片段。`agent-render config init` 会将旧配置复制到新目录，不删除旧文件。
 
 ## 渲染示例
 
@@ -76,16 +89,16 @@ codex-render enable
 
 | 场景 | 命令 |
 | :--- | :--- |
-| 重新渲染上次会话 | `codex-render resume --last` |
-| 离线预览本地 Markdown | `codex-render preview ./design.md` |
-| 将图表缩放比例设为 90% | `codex-render --scale 0.9` |
-| 强制使用浅色 / 深色主题 | `codex-render --theme light` |
-| 关闭图形，仅保留文字排版 | `codex-render --graphics off` |
-| 用原版界面查看原始回复 | `codex-render --native resume --last` |
+| 重新渲染上次会话 | `agent-cli-render resume --last` |
+| 离线预览本地 Markdown | `agent-cli-render preview ./design.md` |
+| 将图表缩放比例设为 90% | `agent-cli-render --scale 0.9` |
+| 强制使用浅色 / 深色主题 | `agent-cli-render --theme light` |
+| 关闭图形，仅保留文字排版 | `agent-cli-render --graphics off` |
+| 用原版界面查看原始回复 | `agent-cli-render --native resume --last` |
 
 ## 配置
 
-运行 `codex-render config init` 创建配置文件（`~/.codex-render/config.json`），运行 `codex-render config` 查看当前生效值：
+运行 `agent-cli-render config init` 创建配置文件（`~/.agent-cli-render/config.json`），运行 `agent-cli-render config` 查看当前生效值：
 
 ```json
 {
@@ -108,11 +121,11 @@ codex-render enable
 | `mermaid` | `auto` | `auto`（启用图形）、`compact`、`native`、`off` |
 | `headings` / `alerts` | `true` | 设为 `false` 可分别关闭标题或提示块增强 |
 
-也可通过环境变量 `CODEX_RENDER_CONFIG` 指定配置文件路径，更多参数见 [完整使用手册](docs/guide.zh-CN.md#配置)。
+也可通过环境变量 `AGENT_CLI_RENDER_CONFIG` 指定配置文件路径，更多参数见 [完整使用手册](docs/guide.zh-CN.md#配置)。
 
 ## 工作原理
 
-Codex Render 是一个非官方的跨平台本地显示适配器。它仅在内存中处理助手回复副本，并将图表直接绘制在原终端窗口中；输入、审批与会话历史仍完全由官方 CLI 管理，不修改官方二进制文件，也不会发起额外模型请求。
+Agent CLI Render 是一个非官方的跨平台本地显示适配器。它仅在内存中处理助手回复副本，并将图表直接绘制在原终端窗口中；输入、审批与会话历史仍完全由官方 CLI 管理，不修改官方二进制文件，也不会发起额外模型请求。
 
 <p align="center">
   <img src="docs/pipeline.svg" width="840" alt="">

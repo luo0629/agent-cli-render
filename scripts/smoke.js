@@ -3,18 +3,24 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const prefix = resolve(process.argv[2]);
 const win = process.platform === 'win32';
-const root = join(prefix, win ? '' : 'lib', 'node_modules/codex-render');
-const cli = join(root, 'bin/codex-render.js');
+const root = join(prefix, win ? '' : 'lib', 'node_modules/agent-cli-render');
+const cli = join(root, 'bin/agent-cli-render.js');
 const { version } = JSON.parse(readFileSync('package.json'));
 const run = (...args) =>
   execFileSync(process.execPath, [cli, ...args], { cwd: prefix, encoding: 'utf8' }).trim();
-assert.equal(run('--version'), `codex-render ${version}`);
+assert.equal(run('--version'), `agent-cli-render ${version}`);
+for (const name of ['agent-cli-render', 'agent-render']) {
+  const shim = win ? join(prefix, name + '.cmd') : join(prefix, 'bin', name);
+  assert.ok(existsSync(shim), `Missing installed command: ${name}`);
+}
 assert.match(run('--check'), /codex-cli \d/);
 assert.match(run('--native', '--version'), /codex-cli \d/);
+assert.match(run('codex', '--version'), /codex-cli \d/);
+assert.match(run('doctor'), /\[claude\]/);
 assert.ok(run('preview', '--graphics', 'off').length > 100);
 const require = createRequire(cli);
 const pty = require('node-pty');

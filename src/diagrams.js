@@ -175,6 +175,7 @@ function flow(src, w, cfg) {
   }
   if (
     cfg.mermaid === 'auto' &&
+    !cfg.compactFallback &&
     cfg.diagramSource !== 'below' &&
     !long &&
     !custom &&

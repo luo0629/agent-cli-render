@@ -1,11 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.svg">
-    <img src="docs/hero.svg" width="332" alt="Codex Render">
+    <img src="docs/hero.svg" width="434" alt="Agent CLI Render">
   </picture>
 </p>
 
-<p align="center">Read Mermaid diagrams, aligned tables, and callouts right in Codex CLI without switching windows.</p>
+<p align="center">Read Mermaid diagrams, aligned tables, and callouts right in Codex CLI and Claude Code without switching windows.</p>
 
 <p align="center"><strong>Windows · Linux · macOS</strong> &nbsp;|&nbsp; x64 · ARM64</p>
 
@@ -28,39 +28,52 @@
 
 ## Quick Start
 
-> [!NOTE]
-> **Requirements**: Windows, Linux (glibc) or macOS · x64 or ARM64 · Node.js ≥ 22.12 · official Codex CLI (npm, Homebrew, or standalone binary on `PATH`). Inline graphics use installed system fonts and require a terminal supporting Sixel or Kitty graphics. Otherwise, auto mode keeps text formatting.
+Requires Node.js ≥ 22.12 and the official CLI you want to run. Codex and Claude Code are independently optional. Offline preview needs neither.
+
+**Agent CLI Render** was previously called `codex-render`. The `agent-cli-render` npm package provides both `agent-cli-render` and its shorter alias, `agent-render`.
+
+**Install from npm** (once the new package is published):
 
 ```sh
-npm install -g codex-render
-codex-render graphics-test    # Test terminal graphics offline
-codex-render                  # Start a Codex session
+npm install -g agent-cli-render
 ```
 
-> [!TIP]
-> Seeing text boxes instead of graphics? Run `codex-render --check` to check Codex, system fonts, and terminal graphics support.
-
-### Keep Using the `codex` Command (Optional)
-
-Prefer typing `codex` instead of `codex-render`? Run this once and **reopen your terminal**, then run `codex` or `codex resume --last` directly:
+**Install from source** (also available before the first release): download this repository and run the following in its root directory:
 
 ```sh
-codex-render enable
-
-# Optional: target a specific shell profile manually
-# codex-render enable --profile-file $PROFILE.CurrentUserAllHosts  # Windows PowerShell
-# codex-render enable --profile-file ~/.zshrc                      # macOS / Linux Zsh
-# codex-render enable --profile-file ~/.bashrc                     # Linux Bash
+npm pack --ignore-scripts
+npm install -g ./agent-cli-render-0.5.0.tgz
 ```
 
-It automatically detects your shell, backs up your existing profile first, and never modifies the official binary.
+Check your setup, then start either CLI:
 
-**After enabling, keep using the official `codex` commands and arguments**, e.g. `codex -m gpt-5 -C . --search` or `codex resume --last`. Render management options are not intercepted under `codex`. Run `codex-render enable` again after upgrading to refresh the managed block.
+```sh
+agent-render doctor              # CLI and graphics diagnostics
+agent-render codex               # Default when no CLI is specified
+agent-render claude              # Start Claude Code
+```
 
-- Compatible interactive sessions receive rendering. Commands such as `exec`, help, pipes, redirections, unknown flags and options that cannot reliably use the remote backend (e.g. `-s`, `--add-dir`, `--remote`) go to the official CLI unchanged, without rendering. Your installed Codex version determines which options are valid. `codex-render --check -m gpt-5` predicts interactive routing without launching that session.
-- Set `CODEX_RENDER_CODEX_BIN` to the absolute path of a native Codex executable or `CODEX_RENDER_DEBUG=1` for interactive fallback diagnostics. Use `codex-render config`, not `codex`, for renderer settings.
+| CLI | Integration | Example |
+| :--- | :--- | :--- |
+| Codex CLI | Official `app-server` + `--remote`, including history replay | `agent-cli-render codex resume --last` |
+| Claude Code ≥ 2.1.152 | Official `MessageDisplay` hook for newly generated assistant messages | `agent-cli-render claude --continue` |
 
-> To revert or uninstall, run `codex-render disable` (reopen your terminal to restore native `codex`), then `npm uninstall -g codex-render`.
+Run `agent-cli-render graphics-test` for an offline Sixel / Kitty check. Other terminals keep text formatting. **Place renderer options before the CLI name**, e.g. `agent-cli-render --graphics off claude --model sonnet`. Arguments after that name belong to the official CLI. Use `agent-cli-render --native claude` to bypass rendering.
+
+The Claude adapter supplies session-only settings without editing `~/.claude/settings.json`. Older versions, `-p`, existing `--settings`, help, management commands, redirections and unrecognized options run natively. Managed policies may disable hooks. To render plain Markdown output explicitly, use `claude -p "Compare two algorithms in a table" | agent-cli-render pipe`.
+
+### Keep the `codex` and `claude` commands (optional)
+
+```sh
+agent-render enable codex
+agent-render enable claude
+# Or enable all installed CLIs: agent-cli-render enable --all
+agent-render status --all
+```
+
+Reopen your terminal. The installer backs up the shell profile first. To choose a profile, append `--profile-file` and `$PROFILE.CurrentUserAllHosts`, `~/.bashrc` or `~/.zshrc`. Disable either CLI independently with `agent-cli-render disable claude` or `agent-cli-render disable codex`. Before uninstalling, run `agent-cli-render disable --all`, reopen the shell, then run `npm uninstall -g agent-cli-render`.
+
+**Upgrading**: For `codex-render`, run `agent-render disable codex` before `agent-render enable codex`. For `ai-render`, run `agent-render enable --all` to migrate the managed shell block. `agent-render config init` copies your previous settings without removing the original file.
 
 ## Example
 
@@ -76,16 +89,16 @@ Tables align CJK, Latin, and emoji columns by true terminal width, and automatic
 
 | Task | Command |
 | :--- | :--- |
-| Re-render the last session | `codex-render resume --last` |
-| Preview a local Markdown file offline | `codex-render preview ./design.md` |
-| Scale diagrams to 90% | `codex-render --scale 0.9` |
-| Force light / dark theme | `codex-render --theme light` |
-| Keep text formatting without graphics | `codex-render --graphics off` |
-| View original source in official CLI | `codex-render --native resume --last` |
+| Re-render the last session | `agent-cli-render resume --last` |
+| Preview a local Markdown file offline | `agent-cli-render preview ./design.md` |
+| Scale diagrams to 90% | `agent-cli-render --scale 0.9` |
+| Force light / dark theme | `agent-cli-render --theme light` |
+| Keep text formatting without graphics | `agent-cli-render --graphics off` |
+| View original source in official CLI | `agent-cli-render --native resume --last` |
 
 ## Configuration
 
-Run `codex-render config init` to create `~/.codex-render/config.json` (or override with `CODEX_RENDER_CONFIG`), and `codex-render config` to inspect active settings:
+Run `agent-cli-render config init` to create `~/.agent-cli-render/config.json` (or override with `AGENT_CLI_RENDER_CONFIG`), and `agent-cli-render config` to inspect active settings:
 
 ```json
 {
@@ -110,7 +123,7 @@ Run `codex-render config init` to create `~/.codex-render/config.json` (or overr
 
 ## How It Works
 
-Codex Render is an unofficial cross-platform local display adapter. It processes a copy of assistant replies strictly in memory and renders diagrams inside the same terminal. Input, approvals, and session history remain managed by the official CLI, with zero binary patching and no extra model requests.
+Agent CLI Render is an unofficial cross-platform local display adapter. It processes a copy of assistant replies strictly in memory and renders diagrams inside the same terminal. Input, approvals, and session history remain managed by the official CLI, with zero binary patching and no extra model requests.
 
 <p align="center">
   <img src="docs/pipeline.svg" width="840" alt="">

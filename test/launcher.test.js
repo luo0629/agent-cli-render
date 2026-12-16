@@ -95,8 +95,8 @@ test('as-codex passes wrapper option names, special arguments, stdin and status 
     'a=b',
     'C:\\some path\\',
   ];
-  const r = spawnSync(process.execPath, ['bin/codex-render.js', '--as-codex', ...args], {
-    env: { ...process.env, PATH: dir, CODEX_RENDER_CODEX_BIN: '' },
+  const r = spawnSync(process.execPath, ['bin/agent-cli-render.js', '--as-codex', ...args], {
+    env: { ...process.env, PATH: dir, AGENT_CLI_RENDER_CODEX_BIN: '' },
     encoding: 'utf8',
     input: '!\n你好',
   });

@@ -1,9 +1,10 @@
 {
-  "name": "codex-render",
-  "version": "0.4.8",
-  "description": "Render Mermaid diagrams and Markdown tables inline in Codex CLI on Windows, Linux and macOS (unofficial).",
+  "name": "agent-cli-render",
+  "version": "0.5.0",
+  "description": "Render Mermaid diagrams and Markdown tables inline in Codex CLI and Claude Code on Windows, Linux and macOS (unofficial).",
   "keywords": [
     "codex",
+    "claude-code",
     "mermaid",
     "markdown",
     "sixel",
@@ -11,15 +12,16 @@
     "linux",
     "macos"
   ],
-  "homepage": "https://github.com/luo0629/codex-render#readme",
-  "bugs": "https://github.com/luo0629/codex-render/issues",
+  "homepage": "https://github.com/luo0629/agent-cli-render#readme",
+  "bugs": "https://github.com/luo0629/agent-cli-render/issues",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
   "type": "module",
   "bin": {
-    "codex-render": "bin/codex-render.js"
+    "agent-cli-render": "bin/agent-cli-render.js",
+    "agent-render": "bin/agent-cli-render.js"
   },
   "engines": {
     "node": ">=22.12"
@@ -47,9 +49,10 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:e2e": "node test/native.cjs",
-    "demo": "node bin/codex-render.js preview examples/demo.md --width 76",
+    "test:claude": "node test/claude-e2e.js off && node test/claude-e2e.js sixel && node test/claude-e2e.js kitty",
+    "demo": "node bin/agent-cli-render.js preview examples/demo.md --width 76",
     "format": "prettier --write src bin test",
-    "demo:graphics": "node bin/codex-render.js preview examples/graphics.md --graphics auto",
+    "demo:graphics": "node bin/agent-cli-render.js preview examples/graphics.md --graphics auto",
     "pack:platform": "node scripts/pack-platform.js"
   },
   "dependencies": {
@@ -67,6 +70,6 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/luo0629/codex-render.git"
+    "url": "git+https://github.com/luo0629/agent-cli-render.git"
   }
 }

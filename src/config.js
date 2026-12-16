@@ -18,10 +18,19 @@ export const defaults = Object.freeze({
   alerts: true,
   enabled: true,
 });
-export function configPath() {
-  return process.env.CODEX_RENDER_CONFIG
-    ? resolve(process.env.CODEX_RENDER_CONFIG)
-    : join(homedir(), '.codex-render', 'config.json');
+export function configPath(forWrite = false) {
+  const override =
+    process.env.AGENT_CLI_RENDER_CONFIG ||
+    process.env.AI_RENDER_CONFIG ||
+    process.env.CODEX_RENDER_CONFIG;
+  if (override) return resolve(override);
+  const file = join(homedir(), '.agent-cli-render', 'config.json');
+  if (forWrite || existsSync(file)) return file;
+  for (const dir of ['.ai-render', '.codex-render']) {
+    const legacy = join(homedir(), dir, 'config.json');
+    if (existsSync(legacy)) return legacy;
+  }
+  return file;
 }
 export function validate(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Expected a JSON object');
@@ -60,9 +69,9 @@ export function loadConfig(file = configPath()) {
   }
 }
 export function initConfig() {
-  const file = configPath();
+  const file = configPath(true);
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(defaults, null, 2) + '\n', { flag: 'wx' });
+  writeFileSync(file, JSON.stringify(loadConfig(), null, 2) + '\n', { flag: 'wx' });
   return file;
 }
 export function available(o, columns = process.stdout.columns || 88) {

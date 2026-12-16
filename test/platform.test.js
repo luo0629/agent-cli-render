@@ -16,7 +16,7 @@ import { findCodex } from '../src/bridge.js';
 import { manageProfile, profilePath } from '../src/profile.js';
 
 function scratch(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'codex-render-'));
+  const dir = mkdtempSync(join(tmpdir(), 'agent-cli-render-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -97,5 +97,75 @@ test('Unix profiles: safe shell selection, idempotent edits, quoting and exact r
     assert.equal(readFileSync(file, 'utf8'), '# existing');
     writeFileSync(file, enabled.replace('--as-codex', '--changed'));
     assert.throws(() => manageProfile('disable', file), /modified/);
+  }
+});
+
+test('Both command names share one packaged executable and the lock file agrees', () => {
+  const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+  const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
+  const cli = 'bin/agent-cli-render.js';
+  assert.equal(manifest.name, 'agent-cli-render');
+  assert.equal(lock.name, manifest.name);
+  assert.equal(lock.packages[''].name, manifest.name);
+  assert.deepEqual(manifest.bin, { 'agent-cli-render': cli, 'agent-render': cli });
+  assert.deepEqual(lock.packages[''].bin, manifest.bin);
+  assert.match(readFileSync(cli, 'utf8'), /^#!\/usr\/bin\/env node\n/);
+});
+
+test('New configuration wins over legacy paths and init copies settings without overwriting', (t) => {
+  const home = scratch(t);
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  for (const name of ['AGENT_CLI_RENDER_CONFIG', 'AI_RENDER_CONFIG', 'CODEX_RENDER_CONFIG'])
+    delete env[name];
+  const run = (...args) =>
+    execFileSync(process.execPath, ['bin/agent-cli-render.js', 'config', ...args], {
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+  const original = executable(join(home, '.codex-render', 'config.json'), '{"theme":"dark"}');
+  assert.equal(run().split('\n')[0], original);
+  const previous = executable(join(home, '.ai-render', 'config.json'), '{"theme":"light"}');
+  assert.equal(run().split('\n')[0], previous);
+  const current = join(home, '.agent-cli-render', 'config.json');
+  assert.equal(run('init'), current);
+  assert.equal(JSON.parse(readFileSync(current, 'utf8')).theme, 'light');
+  assert.equal(readFileSync(previous, 'utf8'), '{"theme":"light"}');
+  assert.equal(run().split('\n')[0], current);
+  assert.throws(() => run('init'), /EEXIST/);
+  env.CODEX_RENDER_CONFIG = original;
+  env.AI_RENDER_CONFIG = previous;
+  assert.equal(run().split('\n')[0], previous);
+  env.AGENT_CLI_RENDER_CONFIG = current;
+  assert.equal(run().split('\n')[0], current);
+});
+
+test('Updating the former ai-render profile migrates both CLI wrappers and preserves unrelated content', (t) => {
+  const home = scratch(t);
+  for (const file of ['.bashrc', '.zshrc', 'profile.ps1']) {
+    const path = join(home, file);
+    const old = join(home, 'old install', 'bin', 'ai-render.js');
+    const original = '# user setting';
+    writeFileSync(path, original);
+    manageProfile('enable', path, old, 'claude');
+    manageProfile('enable', path, old, 'codex');
+    const legacy = readFileSync(path, 'utf8').replaceAll(
+      'agent-cli-render managed',
+      'ai-render managed',
+    );
+    writeFileSync(path, legacy);
+    assert.match(manageProfile('status', path, undefined, 'claude'), /legacy/);
+    assert.equal(manageProfile('enable', path), 'enabled');
+    const updated = readFileSync(path, 'utf8');
+    assert.match(updated, /agent-cli-render managed[\s\S]*--as-codex[\s\S]*--as-claude/);
+    assert.doesNotMatch(updated, /ai-render/);
+    assert.equal(manageProfile('enable', path, undefined, 'claude'), 'already enabled');
+    manageProfile('disable', path);
+    manageProfile('disable', path, undefined, 'claude');
+    assert.equal(readFileSync(path, 'utf8'), original);
+    const changed = legacy.replace('--as-claude', '--changed');
+    writeFileSync(path, changed);
+    assert.throws(() => manageProfile('enable', path), /modified/);
+    assert.equal(readFileSync(path, 'utf8'), changed);
   }
 });

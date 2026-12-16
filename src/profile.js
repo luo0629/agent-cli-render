@@ -4,9 +4,9 @@ import { resolve, dirname, extname, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-const start = '# >>> codex-render managed v1 >>>';
-const stop = '# <<< codex-render managed v1 <<<';
-export const entry = fileURLToPath(new URL('../bin/codex-render.js', import.meta.url));
+const start = '# >>> agent-cli-render managed v1 >>>';
+const stop = '# <<< agent-cli-render managed v1 <<<';
+export const entry = fileURLToPath(new URL('../bin/agent-cli-render.js', import.meta.url));
 const isPowerShell = (file) => extname(file).toLowerCase() === '.ps1';
 export function profilePath(custom, platform = process.platform, env = process.env) {
   if (custom) {
@@ -38,38 +38,41 @@ export function profilePath(custom, platform = process.platform, env = process.e
 const shellQuote = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
 const quoted = (s) => "'" + s.replaceAll("'", "''") + "'";
 const digest = (s) => createHash('sha256').update(s).digest('hex');
-function section(original, file, eol, powershell) {
+function wrapper(file, eol, powershell, name) {
   if (/[\r\n]/.test(file)) throw Error('Invalid script path');
   // Use an absolute entry point, not a package resolved from the current project.
-  const lines = (
+  return (
     powershell
       ? [
-          'if (-not (Test-Path Function:\\codex) -and -not (Test-Path Alias:\\codex)) {',
-          '  function global:codex {',
+          `if (-not (Test-Path Function:\\${name}) -and -not (Test-Path Alias:\\${name})) {`,
+          `  function global:${name} {`,
           `    $entry = ${quoted(file)}`,
           '    if (Test-Path -LiteralPath $entry -PathType Leaf) {',
-          '      if ($MyInvocation.ExpectingInput) { $input | & node.exe $entry --as-codex @args }',
-          '      else { & node.exe $entry --as-codex @args }',
+          `      if ($MyInvocation.ExpectingInput) { $input | & node.exe $entry --as-${name} @args }`,
+          `      else { & node.exe $entry --as-${name} @args }`,
           '    } else {',
-          '      $native = (Get-Command codex -CommandType Application,ExternalScript -ErrorAction Stop | Select-Object -First 1).Source',
+          `      $native = (Get-Command ${name} -CommandType Application,ExternalScript -ErrorAction Stop | Select-Object -First 1).Source`,
           '      if ($MyInvocation.ExpectingInput) { $input | & $native @args } else { & $native @args }',
           '    }',
           '  }',
           '}',
         ]
       : [
-          'if ! alias codex >/dev/null 2>&1 && ! typeset -f codex >/dev/null 2>&1; then',
-          '  function codex {',
+          `if ! alias ${name} >/dev/null 2>&1 && ! typeset -f ${name} >/dev/null 2>&1; then`,
+          `  function ${name} {`,
           `    local entry=${shellQuote(file)}`,
           '    if [ -f "$entry" ]; then',
-          '      command node "$entry" --as-codex "$@"',
+          `      command node "$entry" --as-${name} "$@"`,
           '    else',
-          '      command codex "$@"',
+          `      command ${name} "$@"`,
           '    fi',
           '  }',
           'fi',
         ]
   ).join(eol);
+}
+function section(original, file, eol, powershell, names) {
+  const lines = names.map((name) => wrapper(file, eol, powershell, name)).join(eol);
   const addBreak = original.length > 0 && !original.endsWith('\n');
   return (
     (addBreak ? eol : '') +
@@ -83,7 +86,7 @@ function section(original, file, eol, powershell) {
     eol
   );
 }
-function existing(text) {
+function existing(text, start, stop) {
   const first = text.indexOf(start),
     end = text.indexOf(stop);
   if (first < 0 && end < 0) return;
@@ -105,7 +108,9 @@ function existing(text) {
     after = rest.slice(m[1].length);
   return { original: before + after, before, after, eol: m[1], body: m[4] };
 }
-export function manageProfile(action, file, script = entry) {
+export function manageProfile(action, file, script = entry, name = 'codex') {
+  if (!['codex', 'claude'].includes(name) || !['enable', 'disable', 'status'].includes(action))
+    throw Error('Invalid profile request');
   const powershell = isPowerShell(file);
   const present = existsSync(file);
   const raw = present ? readFileSync(file) : Buffer.alloc(0);
@@ -118,30 +123,51 @@ export function manageProfile(action, file, script = entry) {
     /SIG # Begin signature block/i.test(text)
   )
     throw Error('Unsupported or signed profile. No changes.');
-  const block = existing(text);
-  if (action === 'status') return block ? 'enabled' : 'disabled';
-  if (action === 'disable' && !block) return 'already disabled';
-  if (action === 'enable' && block) {
-    if (!block.body.includes(powershell ? quoted(script) : shellQuote(script)))
-      throw Error('A different installation is enabled. Disable it first.');
+  const current = existing(text, start, stop);
+  const previous = existing(text, '# >>> ai-render managed v1 >>>', '# <<< ai-render managed v1 <<<');
+  if (current && previous) throw Error('Multiple managed profiles found. Inspect the profile manually.');
+  const block = current ?? previous;
+  const legacy = existing(
+    text,
+    '# >>> codex-render managed v1 >>>',
+    '# <<< codex-render managed v1 <<<',
+  );
+  if (name === 'codex' && legacy) {
+    if (action === 'status') return 'legacy (disable the old integration first)';
+    if (action === 'enable' || block?.body.includes('--as-codex'))
+      throw Error('Disable the legacy Codex integration first.');
   }
-  const next =
-    action === 'enable'
-      ? block
-        ? block.before + section(block.before, script, block.eol, powershell) + block.after
-        : text +
-          section(
-            text,
-            script,
-            powershell && (text.includes('\r\n') || !text.includes('\n')) ? '\r\n' : '\n',
-            powershell,
-          )
+  const removingLegacy = name === 'codex' && !!legacy;
+  const supported = ['codex', 'claude'];
+  const names = supported.filter((id) =>
+    block?.body.includes(`function ${powershell ? 'global:' : ''}${id} {`),
+  );
+  if (action === 'status') {
+    if (!names.includes(name)) return 'disabled';
+    return previous ? 'legacy (run agent-render enable --all)' : 'enabled';
+  }
+  if (!removingLegacy && action === 'disable' && !names.includes(name)) return 'already disabled';
+  if (
+    !removingLegacy &&
+    current &&
+    (action === 'enable' || names.length > 1) &&
+    !block.body.includes(powershell ? quoted(script) : shellQuote(script))
+  )
+    throw Error('A different installation is enabled. Disable it first.');
+  const selected = supported.filter((id) => (id === name ? action === 'enable' : names.includes(id)));
+  const before = block?.before ?? text;
+  const eol =
+    block?.eol ?? (powershell && (text.includes('\r\n') || !text.includes('\n')) ? '\r\n' : '\n');
+  const next = removingLegacy
+    ? legacy.original
+    : selected.length
+      ? before + section(before, script, eol, powershell, selected) + (block?.after ?? '')
       : block.original;
   if (next === text) return 'already enabled';
   if (!present) mkdirSync(dirname(file), { recursive: true });
   if (present) {
-    const backup = file + '.codex-render.original-' + digest(raw).slice(0, 10) + '.bak';
-    if (action === 'enable' && !existsSync(backup))
+    const backup = file + '.agent-cli-render.original-' + digest(raw).slice(0, 10) + '.bak';
+    if ((action === 'enable' || previous) && !existsSync(backup))
       writeFileSync(backup, raw, { flag: 'wx', mode: 0o600 });
     if (!readFileSync(file).equals(raw)) throw Error('Concurrent change detected; retry.');
   }
