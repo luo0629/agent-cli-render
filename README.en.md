@@ -45,19 +45,16 @@ Try asking: **Draw a user login flowchart in Mermaid.**
 
 If you only see text, exit the session and run `agent-render graphics-test` to check whether your terminal can display images.
 
-<details>
-<summary>Prefer to keep using the codex or claude command?</summary>
+### Keep using `codex` or `claude` directly (optional)
 
-Run the command for your CLI, then reopen your terminal:
+If you prefer the original commands, enable your CLI and reopen your terminal (your shell profile is backed up before any edits):
 
 ```sh
-agent-render enable codex
-agent-render enable claude
+agent-render enable codex     # Enable for Codex CLI
+agent-render enable claude    # Enable for Claude Code
 ```
 
-Agent CLI Render backs up your shell profile before editing it. To restore the original commands, run `agent-render disable --all` and reopen your terminal. Do this before uninstalling with `npm uninstall -g agent-cli-render`.
-
-</details>
+To restore the original commands, run `agent-render disable --all` and reopen your terminal. Do this before uninstalling with `npm uninstall -g agent-cli-render`.
 
 ## Example
 

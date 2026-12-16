@@ -45,19 +45,16 @@ agent-render claude    # Claude Code
 
 如果只看到文字，退出会话后运行 `agent-render graphics-test`，检查终端能否显示图片。
 
-<details>
-<summary>想继续用原来的 codex 或 claude 命令？</summary>
+### 直接用 `codex` 或 `claude` 启动（可选）
 
-按需运行其中一条命令，然后重新打开终端：
+如果习惯继续输入原来的命令，按需启用后重新打开终端即可（工具会先备份再修改 Shell 配置）：
 
 ```sh
-agent-render enable codex
-agent-render enable claude
+agent-render enable codex     # 接入 Codex CLI
+agent-render enable claude    # 接入 Claude Code
 ```
 
-工具会先备份再修改 Shell 配置。要恢复原来的命令，运行 `agent-render disable --all` 并重开终端。卸载前也请先恢复，再运行 `npm uninstall -g agent-cli-render`。
-
-</details>
+要恢复原来的命令，运行 `agent-render disable --all` 并重开终端；卸载前也请先执行此步骤，再运行 `npm uninstall -g agent-cli-render`。
 
 ## 渲染示例
 
