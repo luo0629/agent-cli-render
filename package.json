@@ -1,6 +1,6 @@
 {
   "name": "codex-render",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "description": "Render Mermaid diagrams and Markdown tables inline in Codex CLI on Windows, Linux and macOS (unofficial).",
   "keywords": [
     "codex",
