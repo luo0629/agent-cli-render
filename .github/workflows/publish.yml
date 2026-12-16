@@ -74,7 +74,9 @@ jobs:
         run: |
           mkdir dist
           npm pack --ignore-scripts --pack-destination dist
-          npm publish ./dist/*.tgz --ignore-scripts --access public --dry-run
+      - name: Dry-run a new npm version
+        if: steps.check.outputs.should_publish == 'true'
+        run: npm publish ./dist/*.tgz --ignore-scripts --access public --dry-run
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: npm-package
