@@ -28,30 +28,20 @@
 
 ## Quick Start
 
-Requires Node.js ≥ 22.12 and the official CLI you want to run. Codex and Claude Code are independently optional. Offline preview needs neither.
-
-**Agent CLI Render** was previously called `codex-render`. The `agent-cli-render` npm package provides both `agent-cli-render` and its shorter alias, `agent-render`.
-
-**Install from npm** (once the new package is published):
+Requires Node.js ≥ 22.12. Install only the CLI you use. Offline Markdown preview needs neither Codex CLI nor Claude Code.
 
 ```sh
 npm install -g agent-cli-render
 ```
 
-**Install from source** (also available before the first release): download this repository and run the following in its root directory:
+Start either CLI using `agent-render`, the short form of `agent-cli-render`:
 
 ```sh
-npm pack --ignore-scripts
-npm install -g ./agent-cli-render-0.5.0.tgz
+agent-render codex     # Start Codex CLI
+agent-render claude    # Start Claude Code
 ```
 
-Check your setup, then start either CLI:
-
-```sh
-agent-render doctor              # CLI and graphics diagnostics
-agent-render codex               # Default when no CLI is specified
-agent-render claude              # Start Claude Code
-```
+Run `agent-render doctor` to check installed CLIs and terminal graphics support.
 
 | CLI | Integration | Example |
 | :--- | :--- | :--- |
@@ -72,8 +62,6 @@ agent-render status --all
 ```
 
 Reopen your terminal. The installer backs up the shell profile first. To choose a profile, append `--profile-file` and `$PROFILE.CurrentUserAllHosts`, `~/.bashrc` or `~/.zshrc`. Disable either CLI independently with `agent-cli-render disable claude` or `agent-cli-render disable codex`. Before uninstalling, run `agent-cli-render disable --all`, reopen the shell, then run `npm uninstall -g agent-cli-render`.
-
-**Upgrading**: For `codex-render`, run `agent-render disable codex` before `agent-render enable codex`. For `ai-render`, run `agent-render enable --all` to migrate the managed shell block. `agent-render config init` copies your previous settings without removing the original file.
 
 ## Example
 

@@ -28,30 +28,20 @@
 
 ## 快速开始
 
-需要 Node.js ≥ 22.12 和你要使用的官方 CLI。只用 Claude Code 不需要安装 Codex，反之亦然。仅预览 Markdown 不需要安装任何 AI CLI。
-
-**Agent CLI Render** 原名 `codex-render`。npm 包名是 `agent-cli-render`，安装后可用 `agent-render` 作为命令简写。
-
-**从 npm 安装**（新包发布后可用）：
+需要 Node.js ≥ 22.12。按需安装 Codex CLI 或 Claude Code；仅预览 Markdown 时，两者都不需要。
 
 ```sh
 npm install -g agent-cli-render
 ```
 
-**从源码安装**（首次发布前可用）：下载本仓库，在项目根目录运行：
+选择一个 CLI 启动（`agent-render` 是 `agent-cli-render` 的简写）：
 
 ```sh
-npm pack --ignore-scripts
-npm install -g ./agent-cli-render-0.5.0.tgz
+agent-render codex     # 启动 Codex CLI
+agent-render claude    # 启动 Claude Code
 ```
 
-检查环境，然后选择一个 CLI 启动：
-
-```sh
-agent-render doctor              # 查看两个 CLI 的安装、接入方式和图形支持
-agent-render codex               # 启动 Codex；也可以直接运行 agent-cli-render
-agent-render claude              # 启动 Claude Code
-```
+运行 `agent-render doctor` 可检查 CLI 安装情况和终端图形支持。
 
 | CLI | 增强方式 | 使用示例 |
 | :--- | :--- | :--- |
@@ -72,8 +62,6 @@ agent-render status --all
 ```
 
 重新打开终端后，直接使用 `codex` 或 `claude`。工具会先备份 Shell 配置，不改官方程序。可以追加 `--profile-file` 指定 `$PROFILE.CurrentUserAllHosts`、`~/.zshrc` 或 `~/.bashrc`。可分别执行 `agent-cli-render disable claude` 或 `agent-cli-render disable codex`。卸载前请先运行 `agent-cli-render disable --all`，重开终端，再运行 `npm uninstall -g agent-cli-render`。
-
-**从旧版迁移**：用过 `codex-render` 的用户先运行 `agent-render disable codex`，再运行 `agent-render enable codex`。用过 `ai-render` 的用户可直接运行 `agent-render enable --all` 更新托管片段。`agent-render config init` 会将旧配置复制到新目录，不删除旧文件。
 
 ## 渲染示例
 
