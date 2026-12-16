@@ -118,11 +118,14 @@ server.listen(0, '127.0.0.1', () => {
   });
   term.onData((s) => child.write(s));
   let done = false;
-  const interval = setInterval(() => {
+  const readBuffer = () => {
     const b = term.buffer.active;
-    last = Array.from({ length: b.length }, (_, i) => b.getLine(i).translateToString(true))
+    return Array.from({ length: b.length }, (_, i) => b.getLine(i).translateToString(true))
       .filter(Boolean)
       .join('\n');
+  };
+  const interval = setInterval(() => {
+    last = readBuffer();
     if (last.includes('END-FIXTURE')) {
       clearInterval(interval);
       setTimeout(finish, 650);
@@ -135,6 +138,7 @@ server.listen(0, '127.0.0.1', () => {
     done = true;
     clearTimeout(timeout);
     clearInterval(interval);
+    last = readBuffer();
     server.close();
     server.closeAllConnections();
     term.dispose();

@@ -1,6 +1,6 @@
 {
   "name": "agent-cli-render",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Render Mermaid diagrams and Markdown tables inline in Codex CLI and Claude Code on Windows, Linux and macOS (unofficial).",
   "keywords": [
     "codex",

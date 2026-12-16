@@ -52,7 +52,7 @@ node ./bin/agent-cli-render.js
 
 ### 安装和接入 Shell
 
-在仓库根目录用 `npm pack --ignore-scripts` 打包，再运行 `npm install -g ./agent-cli-render-0.5.0.tgz`。发布到 npm 后也可使用 `npm install -g agent-cli-render`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex 或字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
+推荐直接使用 `npm install -g agent-cli-render` 安装；也可以在仓库根目录用 `npm pack --ignore-scripts` 打包，再运行 `npm install -g ./agent-cli-render-0.5.1.tgz`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex、Claude Code 或字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
 
 ```sh
 agent-cli-render --check
