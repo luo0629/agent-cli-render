@@ -1,0 +1,38 @@
+// Run against the installation, never the repository's own native modules.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { join, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+
+const prefix = resolve(process.argv[2]);
+const win = process.platform === 'win32';
+const root = join(prefix, win ? '' : 'lib', 'node_modules/codex-render');
+const cli = join(root, 'bin/codex-render.js');
+const { version } = JSON.parse(readFileSync('package.json'));
+const run = (...args) =>
+  execFileSync(process.execPath, [cli, ...args], { cwd: prefix, encoding: 'utf8' }).trim();
+assert.equal(run('--version'), `codex-render ${version}`);
+assert.match(run('--check'), /codex-cli \d/);
+assert.match(run('--native', '--version'), /codex-cli \d/);
+assert.ok(run('preview', '--graphics', 'off').length > 100);
+const require = createRequire(cli);
+const pty = require('node-pty');
+const child = pty.spawn(process.execPath, [cli, '--graphics', 'sixel', 'graphics-test'], {
+  cols: 100,
+  rows: 45,
+  cwd: prefix,
+  ...(win ? { useConptyDll: true } : {}),
+});
+let output = '';
+child.onData((s) => {
+  output += s;
+});
+const timer = setTimeout(() => child.kill(), 30000);
+const exit = await new Promise((done) => child.onExit(done));
+clearTimeout(timer);
+assert.equal(exit.exitCode, 0, output.slice(-500));
+assert.ok(output.includes('\x1bP0;1;q'), `No Sixel image: ${output.slice(-500)}`);
+console.log(`PASS ${process.platform}-${process.arch} installed CLI, native Codex, PTY and Sixel`);
+// ConPTY's message port can outlive the exited child.
+process.exit(0);

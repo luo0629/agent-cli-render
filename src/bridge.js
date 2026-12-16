@@ -5,23 +5,54 @@ import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createFilter } from './protocol.js';
-export function findCodex() {
-  const dirs = process.env.PATH.split(path.delimiter).filter(
-    (p) => path.isAbsolute(p) && path.resolve(p) !== process.cwd(),
-  );
-  for (const dir of dirs) {
-    const root = path.join(dir, 'node_modules/@openai/codex');
-    if (!fs.existsSync(path.join(root, 'bin/codex.js'))) continue;
-    for (const base of [
-      path.join(root, 'node_modules/@openai/codex-win32-x64'),
-      path.join(dir, 'node_modules/@openai/codex-win32-x64'),
-      root,
-    ]) {
-      const file = path.join(base, 'vendor/x86_64-pc-windows-msvc/bin/codex.exe');
-      if (fs.existsSync(file)) return file;
+// The npm bin directory is <prefix> on Windows and <prefix>/bin on Unix.
+// Follow npm's symlink as well, for installations managed by version managers.
+export function findCodex(search = process.env.PATH, platform = process.platform, arch = process.arch) {
+  const target = { win32: 'pc-windows-msvc', linux: 'unknown-linux-musl', darwin: 'apple-darwin' }[
+    platform
+  ];
+  const cpu = { x64: 'x86_64', arm64: 'aarch64' }[arch];
+  if (!target || !cpu) throw Error(`Unsupported platform: ${platform}-${arch}`);
+  const pkg = `codex-${platform}-${arch}`;
+  const bin = platform === 'win32' ? 'codex.exe' : 'codex';
+  for (const dir of (search || '').split(path.delimiter)) {
+    if (!path.isAbsolute(dir) || path.resolve(dir) === process.cwd()) continue;
+    const roots = new Set();
+    if (platform !== 'win32') {
+      try {
+        const shim = fs.realpathSync(path.join(dir, 'codex'));
+        if (shim.endsWith(`${path.sep}bin${path.sep}codex.js`))
+          roots.add(path.dirname(path.dirname(shim)));
+      } catch {
+        /* Not a Codex bin directory. */
+      }
+      roots.add(path.resolve(dir, '../lib/node_modules/@openai/codex'));
+    }
+    roots.add(path.join(dir, 'node_modules/@openai/codex'));
+    for (const root of roots) {
+      if (!fs.existsSync(path.join(root, 'bin/codex.js'))) continue;
+      for (const base of [
+        path.join(root, 'node_modules/@openai', pkg),
+        path.join(root, '..', pkg),
+        root,
+      ]) {
+        // Both the current and older npm layouts ship a native executable.
+        for (const subdir of ['bin', 'codex']) {
+          const file = path.join(base, 'vendor', `${cpu}-${target}`, subdir, bin);
+          if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+          try {
+            fs.accessSync(file, fs.constants.X_OK);
+            return file;
+          } catch {
+            /* Try the next installation. */
+          }
+        }
+      }
     }
   }
-  throw Error('Cannot locate the official npm installation of @openai/codex on PATH (Windows x64).');
+  throw Error(
+    `Cannot locate @openai/codex on PATH (${platform}-${arch}). Run npm install -g @openai/codex.`,
+  );
 }
 export function version(exe) {
   return (

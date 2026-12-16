@@ -177,13 +177,20 @@ export function startTerminal(exe, args, env, pictures) {
   const handle = new EventEmitter();
   // The system ConPTY can lose blank cells following double-width glyphs
   // during differential scrolling. The bundled DLL preserves native VT.
-  const child = pty.spawn(exe, args, { env, cwd: process.cwd(), cols, rows, useConptyDll: true });
+  const windows = process.platform === 'win32';
+  const child = pty.spawn(exe, args, {
+    env,
+    cwd: process.cwd(),
+    cols,
+    rows,
+    ...(windows ? { useConptyDll: true } : { name: env.TERM || 'xterm-256color' }),
+  });
   const raw = input.isRaw;
   const frames = new SyncFrames();
   let flushTimer;
   // Win32 may not emit a resize event until the next keyboard event in raw mode.
-  const sizePoll = setInterval(() => output._refreshSize?.(), 300);
-  sizePoll.unref();
+  const sizePoll = windows ? setInterval(() => output._refreshSize?.(), 300) : undefined;
+  sizePoll?.unref();
   let ended = false,
     timer,
     settleTimer,

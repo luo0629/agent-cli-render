@@ -13,7 +13,7 @@ const help = `codex-render ${pkgVersion}  •  非官方 Codex CLI 终端增强�
   codex-render preview [文件.md | -] [--width 80]    离线预览，- 为标准输入
   codex-render graphics-test                       本地 Sixel 图形测试（无需登录）
   codex-render config [init]                         查看配置 / 新建配置文件
-  codex-render enable | disable | status [--profile-file <.ps1>]
+  codex-render enable | disable | status [--profile-file <.ps1|.bashrc|.zshrc>]
   codex-render --check                             检查本机环境
   codex-render --native [参数...]                   强制使用原版
 不支持的参数和非交互式命令交还原版处理。`;
@@ -80,7 +80,7 @@ async function main(args) {
       const profile = profilePath(rest[0]);
       const result = manageProfile(cmd, profile);
       console.log(`${result} · ${profile}`);
-      if (cmd !== 'status') console.log('请重新打开 PowerShell 使改动生效。');
+      if (cmd !== 'status') console.log('请重新打开对应的 Shell 使改动生效。');
       return;
     }
     if (cmd === 'config') {
@@ -122,9 +122,7 @@ async function main(args) {
       const out = render(clean, cfg).replace(/^```text\n([\s\S]*?)\n```(?=\r?$)/gm, '$1');
       if (cmd === 'graphics-test')
         console.log(
-          images?.byId.size
-            ? status
-            : `字符模式：${reason ?? '图形无法绘制，请检查窗口大小和微软雅黑字体'}`,
+          images?.byId.size ? status : `字符模式：${reason ?? '图形无法绘制，请检查窗口大小和系统字体'}`,
         );
       process.stdout.write(images ? images.preview(out) : out);
       return;

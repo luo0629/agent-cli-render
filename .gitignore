@@ -4,3 +4,4 @@ outputs/
 *.tgz
 .env
 *.log
+dist/

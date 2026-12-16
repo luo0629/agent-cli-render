@@ -1,6 +1,4 @@
 import { appearance, nodePalette } from './appearance.js';
-import { join } from 'node:path';
-import { existsSync } from 'node:fs';
 import { Resvg } from '@resvg/resvg-js';
 import sixel from 'sixel';
 import { renderMermaidSVG, parseMermaid } from 'beautiful-mermaid';
@@ -8,10 +6,15 @@ import { retryLayout } from './flow-layout.js';
 import { pathOrder } from './diagrams.js';
 import { width, wrap } from './cells.js';
 
-const font = 'Microsoft YaHei';
-const fonts = ['msyh.ttc', 'msyhbd.ttc']
-  .map((name) => join(process.env.SystemRoot || 'C:/Windows', 'Fonts', name))
-  .filter(existsSync);
+// Use the host font database, including its fallback faces for mixed scripts.
+const font = 'sans-serif';
+const systemFonts = { loadSystemFonts: true };
+let hasFonts;
+function fontsAvailable() {
+  // A fontless host silently produces empty labels instead of a render error.
+  const probe = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><text font-family="${font}" y="20">A</text></svg>`;
+  return (hasFonts ??= !!new Resvg(probe, { font: systemFonts }).innerBBox()?.width);
+}
 const xml = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 function canvas(w, h, body) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${body}</svg>`;
@@ -292,7 +295,7 @@ function compactFlow(v, viewport) {
 }
 
 export function raster(v, maxWidth, maxHeight, zoom = 1, cellHeight = 20, viewport = maxHeight) {
-  if (!fonts.length) throw Error('Microsoft YaHei not found');
+  if (!fontsAvailable()) return;
   const limit = Math.min(1440, maxWidth);
   const height = Math.min(1920, maxHeight);
   const chain = !!v.layout;
@@ -316,7 +319,7 @@ export function raster(v, maxWidth, maxHeight, zoom = 1, cellHeight = 20, viewpo
   if (scale < 0.8) return;
   const target = Math.floor(v.width * scale + 1e-7);
   const renderer = new Resvg(v.svg, {
-    font: { fontFiles: fonts, loadSystemFonts: false, defaultFontFamily: font },
+    font: systemFonts,
     background: v.background,
     fitTo: { mode: 'width', value: target },
   });
