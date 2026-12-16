@@ -30,31 +30,36 @@
 
 You need Node.js ≥ 22.12 and either Codex CLI or Claude Code (≥ 2.1.152).
 
+**1. Install and open the selector.**
+
 ```sh
 npm install -g agent-cli-render
+agent-render
 ```
 
-Start the CLI you use:
+**2. Choose your CLIs.**
 
-```sh
-agent-render codex     # Codex CLI
-agent-render claude    # Claude Code
-```
+<p align="center"><img src="docs/setup-en.png" width="760" alt="agent-render interactive CLI setup screen"></p>
 
-Try asking: **Draw a user login flowchart in Mermaid.**
+Reopen your terminal and run `codex` or `claude` directly. Try asking: **Draw a user login flowchart in Mermaid.**
 
 If you only see text, exit the session and run `agent-render graphics-test` to check whether your terminal can display images.
 
-### Keep using `codex` or `claude` directly (optional)
+### Run once, restore, or uninstall
 
-If you prefer the original commands, enable your CLI and reopen your terminal (your shell profile is backed up before any edits):
+Run a single session without editing your shell profile:
 
 ```sh
-agent-render enable codex     # Enable for Codex CLI
-agent-render enable claude    # Enable for Claude Code
+agent-render codex
+agent-render claude
 ```
 
-To restore the original commands, run `agent-render disable --all` and reopen your terminal. Do this before uninstalling with `npm uninstall -g agent-cli-render`.
+Restore the original commands or uninstall (your shell profile is backed up before any edits):
+
+```sh
+agent-render disable --all         # Restore original commands, then reopen your terminal
+npm uninstall -g agent-cli-render  # Uninstall
+```
 
 ## Example
 

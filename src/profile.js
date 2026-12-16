@@ -108,6 +108,14 @@ function existing(text, start, stop) {
     after = rest.slice(m[1].length);
   return { original: before + after, before, after, eol: m[1], body: m[4] };
 }
+const legacyCodex = 'legacy (disable the old integration first)';
+const legacyAI = 'legacy (run agent-render enable --all)';
+export function integrationStatus(file, name) {
+  const status = manageProfile('status', file, undefined, name);
+  if (status === legacyCodex) return 'legacy-codex';
+  if (status === legacyAI) return 'legacy-ai';
+  return status;
+}
 export function manageProfile(action, file, script = entry, name = 'codex') {
   if (!['codex', 'claude'].includes(name) || !['enable', 'disable', 'status'].includes(action))
     throw Error('Invalid profile request');
@@ -133,7 +141,7 @@ export function manageProfile(action, file, script = entry, name = 'codex') {
     '# <<< codex-render managed v1 <<<',
   );
   if (name === 'codex' && legacy) {
-    if (action === 'status') return 'legacy (disable the old integration first)';
+    if (action === 'status') return legacyCodex;
     if (action === 'enable' || block?.body.includes('--as-codex'))
       throw Error('Disable the legacy Codex integration first.');
   }
@@ -144,7 +152,7 @@ export function manageProfile(action, file, script = entry, name = 'codex') {
   );
   if (action === 'status') {
     if (!names.includes(name)) return 'disabled';
-    return previous ? 'legacy (run agent-render enable --all)' : 'enabled';
+    return previous ? legacyAI : 'enabled';
   }
   if (!removingLegacy && action === 'disable' && !names.includes(name)) return 'already disabled';
   if (
@@ -167,7 +175,7 @@ export function manageProfile(action, file, script = entry, name = 'codex') {
   if (!present) mkdirSync(dirname(file), { recursive: true });
   if (present) {
     const backup = file + '.agent-cli-render.original-' + digest(raw).slice(0, 10) + '.bak';
-    if ((action === 'enable' || previous) && !existsSync(backup))
+    if ((action === 'enable' || previous || removingLegacy) && !existsSync(backup))
       writeFileSync(backup, raw, { flag: 'wx', mode: 0o600 });
     if (!readFileSync(file).equals(raw)) throw Error('Concurrent change detected; retry.');
   }

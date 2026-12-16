@@ -30,31 +30,36 @@
 
 需要 Node.js ≥ 22.12，以及 Codex CLI 或 Claude Code（≥ 2.1.152）。
 
+**1. 安装并打开选择界面。**
+
 ```sh
 npm install -g agent-cli-render
+agent-render
 ```
 
-选择你常用的工具启动：
+**2. 选择要接入的 CLI。**
 
-```sh
-agent-render codex     # Codex CLI
-agent-render claude    # Claude Code
-```
+<p align="center"><img src="docs/setup-zh.png" width="760" alt="agent-render 交互式接入选择界面"></p>
 
-启动后试着问：**用 Mermaid 画一个用户登录流程图。**
+重新打开终端，直接运行 `codex` 或 `claude`，试着问：**用 Mermaid 画一个用户登录流程图。**
 
 如果只看到文字，退出会话后运行 `agent-render graphics-test`，检查终端能否显示图片。
 
-### 直接用 `codex` 或 `claude` 启动（可选）
+### 临时启动、恢复与卸载
 
-如果习惯继续输入原来的命令，按需启用后重新打开终端即可（工具会先备份再修改 Shell 配置）：
+不想修改 Shell 配置时，可直接临时启动：
 
 ```sh
-agent-render enable codex     # 接入 Codex CLI
-agent-render enable claude    # 接入 Claude Code
+agent-render codex
+agent-render claude
 ```
 
-要恢复原来的命令，运行 `agent-render disable --all` 并重开终端；卸载前也请先执行此步骤，再运行 `npm uninstall -g agent-cli-render`。
+取消接入或卸载（接入时会自动备份 Shell 配置）：
+
+```sh
+agent-render disable --all         # 恢复原命令，然后重开终端
+npm uninstall -g agent-cli-render  # 卸载
+```
 
 ## 渲染示例
 

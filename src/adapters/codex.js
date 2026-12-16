@@ -4,6 +4,27 @@ import { loadConfig, configPath } from '../config.js';
 import { graphics } from '../display.js';
 
 export { locateCodex as detect };
+export function probe() {
+  const item = {
+    id: 'codex',
+    label: 'Codex CLI',
+    command: 'codex',
+    installed: false,
+    ready: false,
+    version: null,
+  };
+  try {
+    const { exe } = locateCodex();
+    item.installed = true;
+    item.version = version(exe).match(/\d+\.\d+\.\d+(?:-[\w.-]+)?/)?.[0] ?? null;
+    item.ready = capabilities(exe).ready;
+  } catch {
+    // A failed inspection must not prevent setup of other CLIs.
+  }
+  const statusCode = !item.installed ? 'missing' : item.ready ? 'ready' : 'incompatible';
+  return { ...item, statusCode, reason: item.ready ? null : statusCode };
+}
+
 export async function diagnose(params, overrides) {
   const { exe, kind } = locateCodex();
 

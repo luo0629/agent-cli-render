@@ -17,7 +17,7 @@ agent-cli-render --native claude            # 绕过增强
 agent-cli-render --check claude --model sonnet
 ```
 
-渲染选项放在 `codex` / `claude` **之前**，后面的参数原样交给相应 CLI。省略 CLI 名默认使用 Codex。可分别用 `AGENT_CLI_RENDER_CODEX_BIN`、`AGENT_CLI_RENDER_CLAUDE_BIN` 指向原生可执行文件的绝对路径。两者独立安装，互不依赖。
+渲染选项放在 `codex` / `claude` **之前**，后面的参数原样交给相应 CLI。带启动参数但省略 CLI 名时默认使用 Codex；不带参数时，交互式终端会打开接入选择界面，非交互环境则显示帮助。可分别用 `AGENT_CLI_RENDER_CODEX_BIN`、`AGENT_CLI_RENDER_CLAUDE_BIN` 指向原生可执行文件的绝对路径。两者独立安装，互不依赖。
 
 **Claude Code**：需要 ≥ 2.1.152；实际测试版本为 2.1.348。通过一次性的 `--settings` 注入 [MessageDisplay](https://code.claude.com/docs/en/hooks#messagedisplay) HTTP Hook，仅监听 `127.0.0.1` 随机端口和本次启动的随机路径，进程退出时关闭。无需安装插件，不读 transcript，不写 Claude 配置。按会话、轮次和消息分别缓存未结束的 Markdown 块；图片由外层 PTY 在预留行绘制，Hook 本身只返回显示文本。只增强新回复，不重写历史记录；恢复的旧消息、详细模式及受组织策略限制的 Hook 可能显示原文。复制图形占位区不等于复制源码，可配置 `diagramSource: "below"`。图形异常时先用 `agent-cli-render --graphics off claude` 对照。
 
@@ -45,7 +45,7 @@ cd agent-cli-render
 npm ci --ignore-scripts --no-audit --no-fund
 npm run demo
 node ./bin/agent-cli-render.js --check
-node ./bin/agent-cli-render.js
+node ./bin/agent-cli-render.js codex
 ```
 
 图表自动使用系统可用字体，无需指定字体名或字体文件。需要显示中文时请确保系统装有覆盖中文的字体。无可用字体、没有可用图形协议或没有可靠的单元格尺寸时，可直接使用 `agent-cli-render --graphics off`。
@@ -54,17 +54,21 @@ node ./bin/agent-cli-render.js
 
 推荐直接使用 `npm install -g agent-cli-render` 安装；也可以在仓库根目录用 `npm pack --ignore-scripts` 打包，再运行 `npm install -g ./agent-cli-render-0.5.1.tgz`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex、Claude Code 或字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
 
+在交互式终端运行 `agent-render`（或 `agent-render setup`）。首次接入时会预选所有可用的 CLI；已有接入时则显示当前勾选状态。用 ↑↓ 或 j/k 移动，空格切换勾选，a 全选或取消全选可用项。确认 Shell 配置路径和待生效的改动后按 Enter 保存，按 Esc 取消。保留勾选的旧版接入会自动迁移；即使 CLI 已卸载，也能取消勾选来移除接入。
+
+重新打开同类型的 Shell 后，直接运行已接入的 `codex` 或 `claude`。若不想修改配置，用 `agent-render codex` 或 `agent-render claude` 临时启动。
+
+脚本或非交互环境可以直接指定操作：
+
 ```sh
-agent-cli-render --check
-agent-cli-render graphics-test
-agent-cli-render enable --all
-agent-cli-render status --all
+agent-render enable codex       # 接入 Codex CLI
+agent-render enable claude      # 接入 Claude Code
+agent-render status --all       # 检查接入状态
+agent-render disable claude     # 只停用 Claude Code
 ```
 
-关闭并重新打开同类型的 Shell 后，即可直接运行已接入的 `codex` 或 `claude`，也可分别指定 `agent-cli-render enable codex` 和 `agent-cli-render enable claude`。若不想改配置，跳过 `enable`，只在需要时运行 `agent-cli-render`。
-
 - **Windows**：默认选 PowerShell 7 的 CurrentUserAllHosts，其次 Windows PowerShell。可指定 `--profile-file $PROFILE.CurrentUserAllHosts`。`-NoProfile` 启动的终端不会加载此接入。
-- **Linux / macOS**：根据 `$SHELL` 选择 `~/.bashrc` 或 `${ZDOTDIR:-$HOME}/.zshrc`。如登录 Shell 与当前 Shell 不同，显式指定 `--profile-file ~/.bashrc` 或 `--profile-file ~/.zshrc`。Bash 登录会话需要由登录配置加载 `.bashrc`。其他 Shell 可直接运行 `agent-cli-render`。
+- **Linux / macOS**：根据 `$SHELL` 选择 `~/.bashrc` 或 `${ZDOTDIR:-$HOME}/.zshrc`。如登录 Shell 与当前 Shell 不同，显式指定 `--profile-file ~/.bashrc` 或 `--profile-file ~/.zshrc`。Bash 登录会话需要由登录配置加载 `.bashrc`。其他 Shell 可用上述临时启动命令。
 
 `enable` 只追加有边界标记的函数，不覆盖同名函数或别名。对已有文件先做同目录备份，升级后可重新 `enable` 原位更新完好的区块，不重复追加，发现已修改的管理区块、签名或不支持的编码时停止。不会修改 `PATH`、执行策略、官方安装文件或 `~/.codex/config.toml`。
 

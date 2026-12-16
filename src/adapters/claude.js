@@ -81,6 +81,29 @@ export function interactive(args) {
   return true;
 }
 export { locateClaude as detect };
+export function probe() {
+  const item = {
+    id: 'claude',
+    label: 'Claude Code',
+    command: 'claude',
+    minVersion: '2.1.152',
+    installed: false,
+    ready: false,
+    version: null,
+  };
+  try {
+    const install = locateClaude();
+    item.installed = true;
+    const version = inspect(install);
+    item.version = version.match(/^\d+\.\d+\.\d+(?:-[\w.-]+)?/)?.[0] ?? null;
+    item.ready = supportsDisplay(version);
+  } catch {
+    // A failed inspection must not prevent setup of other CLIs.
+  }
+  const statusCode = !item.installed ? 'missing' : item.ready ? 'ready' : 'outdated';
+  return { ...item, statusCode };
+}
+
 export async function diagnose(args, overrides) {
   const install = locateClaude();
   const version = inspect(install);
