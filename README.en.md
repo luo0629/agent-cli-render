@@ -7,6 +7,8 @@
 
 <p align="center">Read Mermaid diagrams, aligned tables, and callouts right in Codex CLI without switching windows.</p>
 
+<p align="center"><strong>Windows · Linux · macOS</strong> &nbsp;|&nbsp; x64 · ARM64</p>
+
 <p align="center">
   <a href="README.md">简体中文</a> &nbsp;·&nbsp; English
 </p>

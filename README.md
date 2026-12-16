@@ -7,6 +7,8 @@
 
 <p align="center">在 Codex CLI 的回复里直接看 Mermaid 图、对齐表格与提示块，无需切换窗口。</p>
 
+<p align="center"><strong>Windows · Linux · macOS</strong> &nbsp;|&nbsp; x64 · ARM64</p>
+
 <p align="center">
   简体中文 &nbsp;·&nbsp; <a href="README.en.md">English</a>
 </p>
