@@ -213,3 +213,10 @@ jobs:
           gh release create "$TAG" offline/*.tgz \
             --target "$TARGET_SHA" --title "$TAG" \
             --notes-file ".github/releases/${TAG}.md" --latest
+
+  github-packages:
+    needs: publish
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/github-packages.yml

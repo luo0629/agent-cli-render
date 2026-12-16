@@ -1,0 +1,85 @@
+name: Mirror latest release to GitHub Packages
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: agent-cli-render-github-packages
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: >-
+      github.repository == 'luo0629/agent-cli-render' &&
+      (github.ref == 'refs/heads/main' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PACKAGE: '@luo0629/agent-cli-render'
+      REGISTRY: https://npm.pkg.github.com
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+          registry-url: https://npm.pkg.github.com
+          scope: '@luo0629'
+      - name: Check latest stable release and skip existing versions
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=${tag#v}
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if npm view "$PACKAGE@$version" version --registry="$REGISTRY" > existing 2> lookup-error; then
+            test "$(cat existing)" = "$version"
+            echo "Already published $PACKAGE@$version"
+            exit 0
+          fi
+          grep -q 'E404' lookup-error || { cat lookup-error >&2; exit 1; }
+          echo 'publish=true' >> "$GITHUB_OUTPUT"
+      - name: Repack the published npm archive, not the working tree
+        if: steps.release.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          npmjs=https://registry.npmjs.org/
+          test "$(npm view agent-cli-render@latest version --registry="$npmjs" --fetch-retries=4)" = "$VERSION"
+          npm pack "agent-cli-render@$VERSION" --registry="$npmjs" --ignore-scripts
+          tar -xzf "agent-cli-render-$VERSION.tgz"
+          cd package
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          assert.equal(pkg.name, 'agent-cli-render');
+          assert.equal(pkg.version, process.env.VERSION);
+          assert.equal(pkg.repository.url, `git+https://github.com/${process.env.GITHUB_REPOSITORY}.git`);
+          pkg.name = process.env.PACKAGE;
+          pkg.publishConfig = { registry: process.env.REGISTRY };
+          fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+          JS
+          npm pack --ignore-scripts --pack-destination ..
+          cd ..
+          mkdir check
+          tar -xzf "luo0629-agent-cli-render-$VERSION.tgz" -C check
+          diff -r package check/package
+      - name: Publish and verify the scoped package
+        if: steps.release.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          npm publish "./luo0629-agent-cli-render-$VERSION.tgz" --registry="$REGISTRY" --ignore-scripts
+          test "$(npm view "$PACKAGE@$VERSION" version --registry="$REGISTRY" --prefer-online)" = "$VERSION"
