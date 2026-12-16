@@ -46,12 +46,13 @@ function section(original, file, eol, powershell) {
       ? [
           'if (-not (Test-Path Function:\\codex) -and -not (Test-Path Alias:\\codex)) {',
           '  function global:codex {',
-          '    if ($MyInvocation.ExpectingInput) { $input | & codex.cmd @args; return }',
           `    $entry = ${quoted(file)}`,
           '    if (Test-Path -LiteralPath $entry -PathType Leaf) {',
-          '      & node.exe $entry --as-codex @args',
+          '      if ($MyInvocation.ExpectingInput) { $input | & node.exe $entry --as-codex @args }',
+          '      else { & node.exe $entry --as-codex @args }',
           '    } else {',
-          '      & codex.cmd @args',
+          '      $native = (Get-Command codex -CommandType Application,ExternalScript -ErrorAction Stop | Select-Object -First 1).Source',
+          '      if ($MyInvocation.ExpectingInput) { $input | & $native @args } else { & $native @args }',
           '    }',
           '  }',
           '}',
@@ -60,7 +61,7 @@ function section(original, file, eol, powershell) {
           'if ! alias codex >/dev/null 2>&1 && ! typeset -f codex >/dev/null 2>&1; then',
           '  function codex {',
           `    local entry=${shellQuote(file)}`,
-          '    if [ -t 0 ] && [ -t 1 ] && [ -f "$entry" ]; then',
+          '    if [ -f "$entry" ]; then',
           '      command node "$entry" --as-codex "$@"',
           '    else',
           '      command codex "$@"',
@@ -100,7 +101,9 @@ function existing(text) {
   if (!text.slice(0, first).endsWith(prefix)) refuse();
   const rest = text.slice(end + stop.length);
   if (rest && !rest.startsWith(m[1])) refuse();
-  return { original: text.slice(0, first - prefix.length) + rest.slice(m[1].length), body: m[4] };
+  const before = text.slice(0, first - prefix.length),
+    after = rest.slice(m[1].length);
+  return { original: before + after, before, after, eol: m[1], body: m[4] };
 }
 export function manageProfile(action, file, script = entry) {
   const powershell = isPowerShell(file);
@@ -121,18 +124,20 @@ export function manageProfile(action, file, script = entry) {
   if (action === 'enable' && block) {
     if (!block.body.includes(powershell ? quoted(script) : shellQuote(script)))
       throw Error('A different installation is enabled. Disable it first.');
-    return 'already enabled';
   }
   const next =
     action === 'enable'
-      ? text +
-        section(
-          text,
-          script,
-          powershell && (text.includes('\r\n') || !text.includes('\n')) ? '\r\n' : '\n',
-          powershell,
-        )
+      ? block
+        ? block.before + section(block.before, script, block.eol, powershell) + block.after
+        : text +
+          section(
+            text,
+            script,
+            powershell && (text.includes('\r\n') || !text.includes('\n')) ? '\r\n' : '\n',
+            powershell,
+          )
       : block.original;
+  if (next === text) return 'already enabled';
   if (!present) mkdirSync(dirname(file), { recursive: true });
   if (present) {
     const backup = file + '.codex-render.original-' + digest(raw).slice(0, 10) + '.bak';

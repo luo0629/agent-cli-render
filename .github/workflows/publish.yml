@@ -137,6 +137,12 @@ jobs:
       - name: Exercise real Codex against an isolated local model fixture
         if: matrix.target == 'linux-x64' || matrix.target == 'darwin-arm64' || matrix.target == 'win32-x64'
         run: npm run test:e2e
+      - name: Check current Codex CLI compatibility with the same local fixture
+        if: matrix.target == 'linux-x64'
+        run: |
+          npm install -g @openai/codex@latest --no-audit --no-fund
+          node bin/codex-render.js --check
+          npm run test:e2e
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: offline-${{ matrix.target }}

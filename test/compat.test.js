@@ -1,0 +1,184 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PassThrough } from 'node:stream';
+import { inflateSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
+import { resolve, join } from 'node:path';
+import { mkdtempSync, writeFileSync, rmSync, symlinkSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { Resvg } from '@resvg/resvg-js';
+import xterm from '@xterm/headless';
+import { Pictures, wtCell, detect } from '../src/graphics.js';
+import { kittyPayload, transmitKitty, transport } from '../src/kitty.js';
+import { defaults, validate } from '../src/config.js';
+import { compactRows, Overlay } from '../src/terminal.js';
+import { render, MarkdownStream } from '../src/stream.js';
+import { width } from '../src/cells.js';
+import { vector } from '../src/art.js';
+import { formula } from '../src/formula.js';
+import { appearance } from '../src/appearance.js';
+import { localImage } from '../src/images.js';
+const screen = { rows: 42, columns: 92 };
+const chart = 'flowchart LR\nA[开始] --> B[Good] --> C[结束]';
+const md = '```mermaid\n%% hello\n' + chart + '\n```';
+function streamMatch(text, cfg) {
+  const stream = new MarkdownStream(cfg);
+  const output = [...text].map((s) => stream.feed(s)).join('') + stream.feed('', true);
+  assert.equal(output, render(text, cfg));
+  return output;
+}
+
+test('Kitty and tmux capability replies: match our query, preserve input and prefer confirmed graphics', async () => {
+  for (const tmux of [false, true]) {
+    const input = new PassThrough();
+    input.isTTY = true;
+    input.setRawMode = (x) => {
+      input.isRaw = x;
+    };
+    const unrelated = '\x1b_Gi=0;OK\x1b\\';
+    const output = {
+      isTTY: true,
+      write(q) {
+        assert.equal(q.includes('\x1bPtmux;'), tmux);
+        const id = /Gi=(\d+),a=q/.exec(q)[1];
+        const bytes = Buffer.from(`你好${unrelated}\x1b_Gi=${id};OK\x1b\\\x1b[?61;4c\x1b[6;19;9t`);
+        for (const byte of bytes) input.write(Buffer.from([byte]));
+      },
+    };
+    const result = await detect(
+      'auto',
+      input,
+      output,
+      { TERM: 'xterm-kitty', SSH_TTY: 't', TMUX: tmux },
+      'light',
+      tmux,
+    );
+    assert.equal(result.protocol, 'kitty');
+    assert.equal(result.passthrough, tmux);
+    assert.deepEqual(result.cell, { height: 19, width: 9 });
+    assert.equal(input.read().toString(), '你好' + unrelated);
+    input.destroy();
+  }
+  assert.equal((await detect('kitty', {}, { isTTY: true }, {})).protocol, 'kitty');
+  assert.equal((await detect('kitty', {}, { isTTY: false }, {})).cell, undefined);
+  assert.equal(transport('\x1bPabc\x1b\\', true), '\x1bPtmux;\x1b\x1bPabc\x1b\x1b\\\x1b\\');
+});
+
+test('Kitty RGBA payload round-trips exactly, including chunk boundaries and cropped rows', () => {
+  const image = { width: 86, height: 80, pixels: randomBytes(86 * 80 * 4) };
+  const payload = kittyPayload(image, 11, 69);
+  const bytes = transmitKitty(payload, 123, false);
+  const parts = [...bytes.matchAll(/\x1b_G([^;]+);([^\x1b]+)\x1b\\/g)];
+  assert.ok(parts.length > 2);
+  assert.match(parts[0][1], /f=32,o=z,s=86,v=58,C=1,i=123,q=2,m=1/);
+  for (const [, headers, chunk] of parts.slice(0, -1)) {
+    assert.equal(chunk.length, 4096);
+    assert.match(headers, /m=1$/);
+  }
+  assert.equal(parts.at(-1)[1], 'q=2,m=0');
+  assert.deepEqual(
+    inflateSync(Buffer.from(parts.map((m) => m[2]).join(''), 'base64')),
+    image.pixels.subarray(11 * 86 * 4, 69 * 86 * 4),
+  );
+});
+
+test('Kitty placements are scoped to visible groups and delete only owned IDs; resize fallback fits reserved cells', async () => {
+  const pictures = new Pictures(wtCell, screen, { protocol: 'kitty' });
+  const block = pictures.picture(chart, 80);
+  const item = [...pictures.byId.values()][0];
+  const rows = block.split('\n').slice(1, -1).join('\r\n');
+  const mirror = new xterm.Terminal({ cols: 92, rows: 36, allowProposedApi: true });
+  const write = (s) => new Promise((done) => mirror.write(s, done));
+  const layer = new Overlay(pictures);
+  await write('\x1b[?1049h' + rows + '\r\n');
+  const first = layer.draw(mirror);
+  const id = /,i=(\d+),q=2/.exec(first)[1];
+  assert.equal(layer.draw(mirror), '');
+  await write('\x1b[2J');
+  assert.ok(layer.draw(mirror).includes(`a=d,d=I,i=${id},q=2`));
+  assert.equal(layer.release(), '');
+  mirror.resize(19, 36);
+  await write('\x1b[H' + rows);
+  const narrow = layer.draw(mirror);
+  assert.match(narrow, /开始|Good/);
+  assert.doesNotMatch(narrow, /\[Mermaid\]|\x1b_G/);
+  const summary = compactRows(item, 16);
+  assert.ok(summary.length <= item.rows && summary.every((s) => width(s) <= 16));
+  mirror.dispose();
+});
+
+test('source modes preserve comments and streaming; unsupported diagrams are not duplicated', () => {
+  const cfg = { ...defaults, picture: () => 'GRAPH', diagramSource: 'below' };
+  assert.equal(streamMatch(md, cfg), 'GRAPH\n\n```text\n%% hello\n' + chart + '\n```');
+  assert.equal(
+    streamMatch(md, { ...cfg, diagramSource: 'only' }),
+    '```text\n%% hello\n' + chart + '\n```',
+  );
+  const bad = '```mermaid\nunsupported\n```';
+  assert.equal(render(bad, { ...cfg, picture: undefined }), bad);
+  for (const c of [
+    { diagramSource: 'x' },
+    { tmuxPassthrough: 'true' },
+    { imageRoot: '../local' },
+    { math: 1 },
+  ])
+    assert.throws(() => validate(c));
+});
+
+test('mindmap and dated gantt produce local SVG; unsupported calendars stay as text', () => {
+  assert.match(vector('mindmap\n root((教学))\n  课程\n   学生').svg, /教学.*课程.*学生/);
+  const source =
+    'gantt\n title 发布\n dateFormat YYYY-MM-DD\n section 计划\n A :done, a, 2026-01-01, 2d\n B :after a, 3d';
+  assert.match(vector(source).svg, /2026-01-01.*2026-01-06/);
+  for (const v of [
+    source + '\nexcludes weekends',
+    source.replace('01-01', '02-30'),
+    source.replace('after a', 'after b'),
+  ])
+    assert.equal(vector(v), undefined);
+});
+
+test('display math is bounded, stream-safe and never expands macros or rewrites code examples', () => {
+  const pictures = new Pictures(wtCell, screen, { protocol: 'kitty' });
+  const cfg = { ...defaults, picture: pictures.picture };
+  const expr = 'x_1^2=\\frac{\\sqrt{a}}{\\pi}';
+  for (const text of ['$$' + expr + '$$', '$$\n' + expr + '\n$$', '```math\n' + expr + '\n```'])
+    assert.match(streamMatch(text, cfg), /~\w+\.00~/);
+  for (const text of ['$$\\input{file}$$', '$$\nx', '```js\n$$x$$\n```', '$$a^$$', '$$\\href{a}{b}$$'])
+    assert.equal(streamMatch(text, cfg), text);
+  assert.equal(formula('{'.repeat(500), appearance()), undefined);
+});
+
+test('only opt-in PNGs inside imageRoot can render; external URLs, traversal and links stay literal', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'render-image-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = join(dir, 'allowed');
+  mkdirSync(root);
+  mkdirSync(join(dir, 'other'));
+  const png = new Resvg(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="red"/></svg>',
+    { font: { loadSystemFonts: false } },
+  )
+    .render()
+    .asPng();
+  for (const file of ['allowed/a.png', 'other/a.png']) writeFileSync(join(dir, file), png);
+  symlinkSync(join(dir, 'other'), join(root, 'link'), 'junction');
+  const pictures = new Pictures(wtCell, screen, { imageRoot: root });
+  const cfg = { ...defaults, imageRoot: root, picture: pictures.picture };
+  const good = '![preview](a.png)';
+  assert.equal(render(good, { ...cfg, imageRoot: '' }), good);
+  assert.match(streamMatch(good, cfg), /~\w+\.00~/);
+  assert.deepEqual([...pictures.cache.values()][0].image.pixels.slice(0, 4).join(','), '255,0,0,255');
+  for (const name of [
+    '../other/a.png',
+    'file:///a.png',
+    'link/a.png',
+    'https://example.org/a.png',
+    '/a.png',
+    'a.svg',
+  ]) {
+    const text = `![test](${name})`;
+    assert.equal(streamMatch(text, cfg), text);
+    assert.equal(localImage(text, root, appearance()), undefined);
+  }
+});

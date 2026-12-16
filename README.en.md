@@ -29,16 +29,16 @@
 ## Quick Start
 
 > [!NOTE]
-> **Requirements**: Windows, Linux (glibc) or macOS · x64 or ARM64 · Node.js ≥ 22.12 · `@openai/codex` installed via npm. Inline graphics use installed system fonts and require a Sixel-capable terminal. Otherwise, auto mode keeps text formatting.
+> **Requirements**: Windows, Linux (glibc) or macOS · x64 or ARM64 · Node.js ≥ 22.12 · official Codex CLI (npm, Homebrew, or standalone binary on `PATH`). Inline graphics use installed system fonts and require a terminal supporting Sixel or Kitty graphics. Otherwise, auto mode keeps text formatting.
 
 ```sh
 npm install -g codex-render
-codex-render graphics-test    # Test inline Sixel rendering offline
+codex-render graphics-test    # Test terminal graphics offline
 codex-render                  # Start a Codex session
 ```
 
 > [!TIP]
-> Seeing text boxes instead of graphics? Run `codex-render --check` to verify Sixel support.
+> Seeing text boxes instead of graphics? Run `codex-render --check` to check Codex, system fonts, and terminal graphics support.
 
 ### Keep Using the `codex` Command (Optional)
 
@@ -55,6 +55,11 @@ codex-render enable
 
 It automatically detects your shell, backs up your existing profile first, and never modifies the official binary.
 
+**After enabling, keep using the official `codex` commands and arguments**, e.g. `codex -m gpt-5 -C . --search` or `codex resume --last`. Render management options are not intercepted under `codex`. Run `codex-render enable` again after upgrading to refresh the managed block.
+
+- Compatible interactive sessions receive rendering. Commands such as `exec`, help, pipes, redirections, unknown flags and options that cannot reliably use the remote backend (e.g. `-s`, `--add-dir`, `--remote`) go to the official CLI unchanged, without rendering. Your installed Codex version determines which options are valid. `codex-render --check -m gpt-5` predicts interactive routing without launching that session.
+- Set `CODEX_RENDER_CODEX_BIN` to the absolute path of a native Codex executable or `CODEX_RENDER_DEBUG=1` for interactive fallback diagnostics. Use `codex-render config`, not `codex`, for renderer settings.
+
 > To revert or uninstall, run `codex-render disable` (reopen your terminal to restore native `codex`), then `npm uninstall -g codex-render`.
 
 ## Example
@@ -65,7 +70,7 @@ Tables align CJK, Latin, and emoji columns by true terminal width, and automatic
   <img src="docs/preview-en.png" width="780" alt="">
 </p>
 
-> Graphics mode supports common flowcharts, sequence, class, ER, state, XY, and simple pie diagrams. Gantt charts and mind maps render as structured text.
+> Graphics mode supports common flowcharts, sequence, class, ER, state, XY, and simple pie diagrams. Simple dated Gantt charts, indented mind maps and basic display math also render inline. Unsupported syntax stays readable as text or source.
 
 ## Common Commands
 
@@ -92,7 +97,11 @@ Run `codex-render config init` to create `~/.codex-render/config.json` (or overr
 
 | Setting | Default | Options |
 | :--- | :--- | :--- |
-| `graphics` | `auto` | `auto` (detect), `sixel` (force), `off` |
+| `graphics` | `auto` | `auto` (detect), `sixel` / `kitty` (force), `off` |
+| `diagramSource` | `hidden` | `below` adds copyable Mermaid source below diagrams; `only` shows source instead |
+| `tmuxPassthrough` | `false` | VS Code, SSH and tmux are probed by default. Only enable passthrough if tmux allows it |
+| `math` | `true` | Basic display formulas in `$$...$$` or `math` fences in graphics mode |
+| `imageRoot` | `""` | Disabled by default. An absolute directory enables relative PNG links inside that directory only. No network requests |
 | `theme` | `auto` | `auto` (match terminal), `dark`, `light` |
 | `scale` | `1` | `0.75`–`1.5`, diagrams only |
 | `tables` | `auto` | `auto`, `grid`, `stack`, `off` |

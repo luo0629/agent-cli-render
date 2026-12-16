@@ -175,6 +175,7 @@ function flow(src, w, cfg) {
   }
   if (
     cfg.mermaid === 'auto' &&
+    cfg.diagramSource !== 'below' &&
     !long &&
     !custom &&
     max <= Math.min(cfg.nodeWidth, w - 12) &&
@@ -271,6 +272,10 @@ export function diagram(source, w, cfg, original) {
   )
     return original;
   try {
+    const sourceBlock = () => fenced(source.split(/\r?\n/));
+    if (cfg.diagramSource === 'only') return sourceBlock();
+    const displayed = (result) =>
+      cfg.diagramSource === 'below' ? result + '\n\n' + sourceBlock() : result;
     const clean = source.split(/\r?\n/).filter((s) => s.trim() && !/^\s*%%/.test(s));
     if (!clean.length || clean.length > 160 || clean.some((s) => s.length > 1500)) return original;
     const rows = clean.map((s) => s.trim());
@@ -278,7 +283,7 @@ export function diagram(source, w, cfg, original) {
     if (cfg.picture && cfg.mermaid === 'auto') {
       try {
         const image = cfg.picture(clean.join('\n'), w);
-        if (image) return image;
+        if (image) return displayed(image);
       } catch {
         /* Raster errors must not disable the character renderer. */
       }
@@ -293,8 +298,8 @@ export function diagram(source, w, cfg, original) {
       /^(sequenceDiagram|classDiagram|erDiagram|stateDiagram(?:-v2)?|xychart(?:-beta)?)$/.test(kind)
     )
       result = characterGraph(clean.join('\n'), w);
-    if (result?.native) return original.replace(source, () => result.native);
-    return result?.length && result.every((s) => width(s) <= w) ? fenced(result) : original;
+    if (result?.native) return displayed(original.replace(source, () => result.native));
+    return result?.length && result.every((s) => width(s) <= w) ? displayed(fenced(result)) : original;
   } catch {
     return original;
   }

@@ -109,7 +109,7 @@ enabled = false
       const rows = wheel || label === 'sixel' ? 34 : 145,
         cols = wheel ? 120 : 88;
       const term = new Terminal({ rows, cols, allowProposedApi: true, scrollback: 300 });
-      const graphics = label.startsWith('sixel');
+      const graphics = label.startsWith('sixel') || label === 'kitty';
       if (graphics) {
         term.parser.registerCsiHandler({ final: 'c' }, () => {
           child.write('\x1b[?65;1;4;6;22c');
@@ -162,7 +162,7 @@ enabled = false
           }
           if (!s.includes('END-DEMO') || (!stage && !s.includes('for shortcuts'))) return;
           if (!graphics) return finish(false);
-          if (!vt.includes('\x1bP0;1;q')) return;
+          if (!vt.includes(label === 'kitty' ? '\x1b_Ga=T' : '\x1bP0;1;q')) return;
           if (stage === 0) {
             stage = 1;
             child.write('input-alive');
@@ -224,6 +224,8 @@ enabled = false
   try {
     console.log(`Isolated fixture: ${home}`);
     const exe = run(['--check']).split(/\r?\n/)[0];
+    assert.match(run(['--check', '-s', 'workspace-write']), /Interactive route: native/);
+    assert.match(run(['--check', '-m', 'gpt-5', 'resume', '--last']), /Interactive route: enhanced/);
     const baseline = await screenTest('original', exe, [
       '--no-daemon',
       '--no-alt-screen',
@@ -233,17 +235,57 @@ enabled = false
     console.log('PASS original width failure reproduced');
     fs.writeFileSync(profile, '# temporary integration fixture');
     run(['enable', ...profileArgs]);
+    const invokeShell = (args) =>
+      spawnSync(
+        windows ? 'pwsh.exe' : zsh ? 'zsh' : 'bash',
+        windows
+          ? [
+              '-NoProfile',
+              '-Command',
+              `. '${profile.replaceAll("'", "''")}'; codex ${args}; exit $LASTEXITCODE`,
+            ]
+          : [
+              ...(zsh ? ['-f'] : ['--noprofile', '--norc']),
+              '-c',
+              `source "$1"; codex ${args}`,
+              'fixture',
+              profile,
+            ],
+        { cwd, env, encoding: 'utf8' },
+      );
+    for (const args of [
+      '--version',
+      '--help',
+      'exec --help',
+      '-m gpt-5 resume --help',
+      '--graphics kitty',
+      '--yolo --help',
+      '-s read-only --help',
+      '--full-auto --help',
+      'fork --help',
+      '--unknown-fixture-flag',
+    ]) {
+      const expected = spawnSync(exe, args.split(' '), {
+        cwd,
+        env,
+        encoding: 'utf8',
+      });
+      const actual = invokeShell(args);
+      for (const k of ['status', 'stdout', 'stderr'])
+        assert.equal(actual[k], expected[k], `${args}: ${k}: ${actual.stderr}`);
+    }
+    console.log('PASS enabled shell matches native CLI help, commands, invalid flags and exit codes');
     const enhanced = windows
       ? await screenTest('enhanced', 'pwsh.exe', [
           '-NoProfile',
           '-NoLogo',
           '-Command',
-          `. '${profile.replaceAll("'", "''")}'; codex 'please display fixture'`,
+          `. '${profile.replaceAll("'", "''")}'; codex -C . -m gpt-5 --search -c 'model_reasoning_effort=low' 'please display fixture'`,
         ])
       : await screenTest('enhanced', zsh ? 'zsh' : 'bash', [
           ...(zsh ? ['-f'] : ['--noprofile', '--norc']),
           '-c',
-          `source "$1"; codex 'please display fixture'`,
+          `source "$1"; codex -C . -m gpt-5 --search -c 'model_reasoning_effort=low' 'please display fixture'`,
           'fixture',
           profile,
         ]);
@@ -303,6 +345,19 @@ enabled = false
     console.log(
       'PASS Sixel, scroll, resume, resize and input through PTY with emulated terminal responses',
     );
+    const kitty = await screenTest('kitty', process.execPath, [
+      cli,
+      '--graphics',
+      'kitty',
+      '--no-alt-screen',
+      'resume',
+      '--last',
+    ]);
+    assert.match(kitty, /input-alive/);
+    const kittyVT = fs.readFileSync(path.join(home, 'kitty.vt'), 'utf8');
+    assert.match(kittyVT, /\x1b_Ga=T,t=d,f=32,o=z,s=\d+,v=\d+,C=1,/);
+    assert.doesNotMatch(kittyVT, /\x1bP0;1;q/);
+    console.log('PASS Kitty resume and input through PTY');
     const fixture = fs.readFileSync(path.join(root, 'examples/scroll.md'), 'utf8').replaceAll('\r', '');
     const grid = fixture.slice(fixture.indexOf('| 语法'), fixture.indexOf('## 登录流程')).trim();
     text = fixture + '\n\n' + grid + '\n\nEND-DEMO';

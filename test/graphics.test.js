@@ -21,7 +21,7 @@ test('only negotiated Sixel and bounded cell geometry enable auto mode', async (
   const env = { WT_SESSION: 'x' };
   assert.equal(candidate('auto', env), true);
   for (const extra of [{ TERM_PROGRAM: 'vscode' }, { TMUX: '1' }, { SSH_TTY: 'p' }])
-    assert.equal(candidate('auto', { ...env, ...extra }), false);
+    assert.equal(candidate('auto', { ...env, ...extra }), true);
   assert.equal(candidate('off', env), false);
   assert.equal(candidate('auto', { TERM: 'dumb' }), false);
   assert.equal(candidate('auto', { ...env, TERM: 'dumb' }), true);
@@ -43,7 +43,7 @@ async function probe(env, ...chunks) {
   const output = {
     isTTY: true,
     write(query) {
-      assert.equal(query, '\x1b]11;?\x1b\\\x1b[c\x1b[16t');
+      assert.equal(query.replace(/\x1b_Gi=\d+,a=q,.*?\x1b\\/, ''), '\x1b]11;?\x1b\\\x1b[c\x1b[16t');
       for (const chunk of chunks) input.write(Buffer.from(chunk));
     },
   };

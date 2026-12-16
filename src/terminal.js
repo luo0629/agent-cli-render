@@ -1,3 +1,7 @@
+import { imageId, deleteKitty } from './kitty.js';
+import { diagram } from './diagrams.js';
+import { defaults } from './config.js';
+import { wrap, width } from './cells.js';
 import pty from 'node-pty';
 import xterm from '@xterm/headless';
 import { EventEmitter } from 'node:events';
@@ -54,11 +58,40 @@ export class SyncFrames {
     return rest;
   }
 }
+// Never occupy rows the TUI has not reserved. Reflow first, then prefer a
+// source summary to cutting a character diagram in the middle of a box.
+export function compactRows(item, cols) {
+  const src = item.src?.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ') ?? '';
+  if (cols < 2 || !src) return [];
+  const body = cols >= 16 && diagram(src, cols, { ...defaults, mermaid: 'compact' }, '');
+  const lines = body && /^```text\n([\s\S]*)\n```$/.exec(body)?.[1].split('\n');
+  if (lines && lines.length <= item.rows && lines.every((s) => width(s) <= cols)) return lines;
+  const summary = wrap(
+    src
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join(' · '),
+    cols,
+  );
+  if (summary.length > item.rows) {
+    summary.length = item.rows;
+    summary[item.rows - 1] = wrap(summary.at(-1), cols - 1)[0] + '…';
+  }
+  return summary.filter((s) => width(s) <= cols);
+}
 // Only paint contiguous, identifiable, otherwise empty rows. Never assume an
 // image remains at its previous coordinates after a scroll, modal or resize.
 export class Overlay {
   previous = new Set();
   occupied = new Map();
+  placements = new Map();
+  release() {
+    let out = '';
+    for (const id of this.placements.values()) out += deleteKitty(id, this.pictures.passthrough);
+    this.placements.clear();
+    return out;
+  }
   // A delta can change only the last digit of a marker. Paint before the
   // synchronized update closes, even if it did not contain a complete ID.
   compose(term, frame, dirty) {
@@ -118,11 +151,20 @@ export class Overlay {
       else groups.push({ item, x, y, first: i, count: 1 });
     }
     const seen = new Set();
+    const next = new Map();
     let out = '';
     for (const { item, x, y, first, count } of groups) {
       const key = [item.id, x, y, first, count, term.cols, b.type].join(':');
       seen.add(key);
-      if (this.previous.has(key) && dirty !== true && !dirty?.has?.(item.id)) continue;
+      if (this.previous.has(key) && dirty !== true && !dirty?.has?.(item.id)) {
+        if (this.placements.has(key)) {
+          next.set(key, this.placements.get(key));
+          this.placements.delete(key);
+        }
+        continue;
+      }
+      const placement =
+        this.pictures.protocol === 'kitty' && b.type === 'alternate' ? imageId() : undefined;
       const cols = term.cols - x - 1;
       let data;
       try {
@@ -132,7 +174,7 @@ export class Overlay {
         data = '';
         for (let i = first; i < first + count; ) {
           const n = Math.min(first + count - i, step);
-          const bytes = this.pictures.band(item, cols, i, n);
+          const bytes = this.pictures.band(item, cols, i, n, placement);
           if (bytes == null) {
             data = undefined;
             break;
@@ -144,8 +186,16 @@ export class Overlay {
         data = undefined;
       }
       for (let j = 0; j < count; j++) out += move(y + j, x) + `\x1b[${cols}X`;
-      out += data ?? move(y, x) + '[Mermaid]';
+      if (data != null) {
+        if (placement && data) next.set(key, placement);
+        out += data;
+      } else {
+        const rows = compactRows(item, cols);
+        for (let j = 0; j < count; j++) if (rows[first + j]) out += move(y + j, x) + rows[first + j];
+      }
     }
+    out = this.release() + out;
+    this.placements = next;
     this.previous = seen;
     return out ? out + move(b.cursorY, Math.min(term.cols - 1, b.cursorX)) : '';
   }
@@ -210,6 +260,8 @@ export function startTerminal(exe, args, env, pictures) {
     input.pause();
     input.setRawMode(!!raw);
     process.off('exit', cleanup);
+    const clear = overlay.release();
+    if (clear) writeFrame(output, clear);
     term.dispose();
   }
   handle.kill = () => {

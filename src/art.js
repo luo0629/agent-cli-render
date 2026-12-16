@@ -10,7 +10,7 @@ import { width, wrap } from './cells.js';
 const font = 'sans-serif';
 const systemFonts = { loadSystemFonts: true };
 let hasFonts;
-function fontsAvailable() {
+export function fontsAvailable() {
   // A fontless host silently produces empty labels instead of a render error.
   const probe = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><text font-family="${font}" y="20">A</text></svg>`;
   return (hasFonts ??= !!new Resvg(probe, { font: systemFonts }).innerBBox()?.width);
@@ -74,6 +74,89 @@ function workflow(list, colors) {
   }
   return { layout };
 }
+// A compact indented tree; indentation must resolve to exactly one parent.
+function mindTree(src, colors) {
+  const stack = [];
+  let body = '',
+    right = 0,
+    y = 20;
+  for (const line of src.trimEnd().split('\n').slice(1)) {
+    const depth = line.match(/^\s*/)[0].replaceAll('\t', '    ').length;
+    while (stack.length && stack.at(-1).depth >= depth) stack.pop();
+    if ((!stack.length && body) || stack.length > 8) return;
+    const label = line
+      .trim()
+      .replace(/^(?:\w+)?(?:\(\((.+)\)\)|\[(.+)\]|\((.+)\))$/, (_, a, b, c) => a || b || c);
+    if (!label || /^(?:class|::)/.test(label) || width(label) > 46) return;
+    const x = 12 + stack.length * 30,
+      w = width(label) * 9 + 24;
+    const [bg, stroke, fg] = stack.length ? colors.step : colors.start;
+    const parent = stack.at(-1);
+    if (parent)
+      body += `<path d="M${x - 15} ${parent.y + 13} V${y} H${x}" fill="none" stroke="${colors._line}"/>`;
+    body += `<rect x="${x}" y="${y - 13}" width="${w}" height="26" rx="7" fill="${bg}" stroke="${stroke}"/><text x="${x + 10}" y="${y + 5}" fill="${fg}" font-size="14">${xml(label)}</text>`;
+    stack.push({ depth, y });
+    right = Math.max(right, x + w);
+    y += 34;
+  }
+  if (body) return canvas(right + 12, y - 12, body);
+}
+
+// Only draw dates that can be represented exactly. Business calendars,
+// multiple dependencies, milestones etc. retain their structured text.
+function timeline(src, colors) {
+  const dates = new Map(),
+    rows = [];
+  const day = (s) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return;
+    const t = Date.parse(s + 'T00:00:00Z');
+    if (Number.isFinite(t) && new Date(t).toISOString().startsWith(s)) return t / 86400000;
+  };
+  let min = Infinity,
+    max = -Infinity,
+    left = 90;
+  for (const line of src.trim().split('\n').slice(1)) {
+    const s = line.trim();
+    if (/^dateFormat\s+YYYY-MM-DD$/.test(s)) continue;
+    if (/^(title|section)\s+/.test(s)) {
+      const label = s.slice(s.indexOf(' ') + 1);
+      if (width(label) > 42) return;
+      rows.push({ label });
+      continue;
+    }
+    const m = /^([^:]+):(.+)$/.exec(s);
+    if (!m) return;
+    const label = m[1].trim(),
+      fields = m[2].split(',').map((x) => x.trim());
+    let color = colors.step[1];
+    while (['active', 'done', 'crit'].includes(fields[0]))
+      color = colors[{ active: 'start', done: 'success', crit: 'error' }[fields.shift()]][1];
+    const id = fields.length === 3 ? fields.shift() : undefined;
+    if (fields.length !== 2 || (id !== undefined && (!/^[\w-]+$/.test(id) || dates.has(id)))) return;
+    const [a, b] = fields;
+    const start = a.startsWith('after ') ? dates.get(a.slice(6)) : day(a);
+    const end = /^\d{1,4}d$/.test(b) ? start + Number(b.slice(0, -1)) : day(b);
+    if (!(end > start) || end > 2932896) return;
+    if (id) dates.set(id, end);
+    min = Math.min(min, start);
+    max = Math.max(max, end);
+    left = Math.max(left, width(label) * 9 + 22);
+    rows.push({ label, start, end, color });
+  }
+  if (!Number.isFinite(min) || max - min > 3650) return;
+  const iso = (t) => new Date(t * 86400000).toISOString().slice(0, 10);
+  const span = 280,
+    unit = span / (max - min);
+  let body = `<g font-size="13" fill="${colors._text}"><text x="${left}" y="20">${iso(min)}</text><text x="${left + span}" y="20" text-anchor="end">${iso(max)}</text>`;
+  for (const [i, { label, start, end, color }] of rows.entries()) {
+    const y = 45 + 26 * i;
+    body += `<text x="10" y="${y}" font-weight="${color ? 400 : 700}">${xml(label)}</text>`;
+    if (color)
+      body += `<rect x="${left}" y="${y - 12}" width="${span}" height="14" rx="4" fill="${colors['_node-fill']}"/><rect x="${left + (start - min) * unit}" y="${y - 12}" width="${(end - start) * unit}" height="14" rx="4" fill="${color}"/>`;
+  }
+  return canvas(left + span + 12, 34 + rows.length * 26, body + '</g>');
+}
+
 function pie(src, colors) {
   const [header, ...lines] = src.split(/\r?\n/).map((s) => s.trim());
   let title = header.replace(/^pie\s*(?:showData\s*)?(?:title\s*)?/i, '');
@@ -173,7 +256,9 @@ export function vector(src, colors = appearance('light')) {
     return;
   const kind = src.trim().split(/[\s;]/)[0];
   let svg, flow;
-  if (kind === 'pie') svg = pie(src.trim(), colors);
+  if (kind === 'mindmap') svg = mindTree(src, colors);
+  else if (kind === 'gantt') svg = timeline(src, colors);
+  else if (kind === 'pie') svg = pie(src.trim(), colors);
   else {
     if (
       !/^(?:graph|flowchart|sequenceDiagram|stateDiagram(?:-v2)?|classDiagram|erDiagram|xychart(?:-beta)?)$/.test(
@@ -295,7 +380,7 @@ function compactFlow(v, viewport) {
 }
 
 export function raster(v, maxWidth, maxHeight, zoom = 1, cellHeight = 20, viewport = maxHeight) {
-  if (!fontsAvailable()) return;
+  if (!v.bitmap && !fontsAvailable()) return;
   const limit = Math.min(1440, maxWidth);
   const height = Math.min(1920, maxHeight);
   const chain = !!v.layout;
@@ -309,20 +394,23 @@ export function raster(v, maxWidth, maxHeight, zoom = 1, cellHeight = 20, viewpo
   // physical width and the already reserved rows remain hard boundaries.
   const em = cellHeight / (chain ? 16 : v.fontSize);
   const preferred = Math.min(0.81 * em, (chain ? limit : limit * 0.78) / v.width, viewport / v.height);
-  const scale = Math.min(
-    2 * zoom,
-    limit / v.width,
-    // The rasterizer rounds pixel height; keep the same width on cache rebuild.
-    (height + 0.499) / v.height,
-    Math.max(0.8, Math.max(0.62 * em, preferred) * zoom),
-  );
-  if (scale < 0.8) return;
+  const scale = v.bitmap
+    ? Math.min(zoom, limit / v.width, height / v.height, viewport / v.height)
+    : Math.min(
+        2 * zoom,
+        limit / v.width,
+        // The rasterizer rounds pixel height; keep the same width on cache rebuild.
+        (height + 0.499) / v.height,
+        Math.max(0.8, Math.max(0.62 * em, preferred) * zoom),
+      );
+  if (v.bitmap ? scale * v.width < 1 : scale < 0.8) return;
   const target = Math.floor(v.width * scale + 1e-7);
   const renderer = new Resvg(v.svg, {
-    font: systemFonts,
+    font: v.bitmap ? { loadSystemFonts: false } : systemFonts,
     background: v.background,
     fitTo: { mode: 'width', value: target },
   });
+  if (v.bitmap && !renderer.innerBBox()) return;
   const image = renderer.render();
   if (image.width > maxWidth || image.height > maxHeight) return;
   return { width: image.width, height: image.height, pixels: image.pixels };

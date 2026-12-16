@@ -1,11 +1,15 @@
 import { readFileSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { join, dirname, resolve } from 'node:path';
+import { join, dirname, resolve, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 export const defaults = Object.freeze({
   width: 0,
   margin: 8,
   mermaid: 'auto',
   graphics: 'auto',
+  tmuxPassthrough: false,
+  imageRoot: '',
+  math: true,
+  diagramSource: 'hidden',
   theme: 'auto',
   scale: 1,
   headings: true,
@@ -37,10 +41,13 @@ export function validate(value) {
   if (!['auto', 'light', 'dark'].includes(o.theme)) throw Error('Invalid theme');
   if (!Number.isFinite(o.scale) || o.scale < 0.75 || o.scale > 1.5)
     throw Error('Invalid scale: expected 0.75..1.5');
-  if (!['auto', 'sixel', 'off'].includes(o.graphics)) throw Error('Invalid graphics mode');
+  if (!['auto', 'sixel', 'kitty', 'off'].includes(o.graphics)) throw Error('Invalid graphics mode');
+  if (typeof o.imageRoot !== 'string' || (o.imageRoot && !isAbsolute(o.imageRoot)))
+    throw Error('imageRoot must be an absolute directory');
+  if (!['hidden', 'below', 'only'].includes(o.diagramSource)) throw Error('Invalid diagramSource');
   if (!['auto', 'compact', 'native', 'off'].includes(o.mermaid)) throw Error('Invalid mermaid mode');
   if (!['auto', 'grid', 'stack', 'off'].includes(o.tables)) throw Error('Invalid tables mode');
-  for (const k of ['alerts', 'enabled', 'headings'])
+  for (const k of ['alerts', 'enabled', 'headings', 'tmuxPassthrough', 'math'])
     if (typeof o[k] !== 'boolean') throw Error(`Expected a boolean: ${k}`);
   return o;
 }

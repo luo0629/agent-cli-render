@@ -1,3 +1,6 @@
+import { formula } from './formula.js';
+import { localImage } from './images.js';
+import { imageId, queryKitty, transport, kittyPayload, transmitKitty } from './kitty.js';
 import { appearance, backgroundOf, backgroundReply } from './appearance.js';
 import { randomBytes } from 'node:crypto';
 import { fenced } from './cells.js';
@@ -10,12 +13,8 @@ const windowsTerminal = (env) => !!(env.WT_SESSION || env.WT_PROFILE_ID);
 export function candidate(mode, env = process.env) {
   return (
     mode === 'sixel' ||
-    (mode === 'auto' &&
-      !env.SSH_TTY &&
-      !env.TMUX &&
-      !env.STY &&
-      env.TERM_PROGRAM !== 'vscode' &&
-      (windowsTerminal(env) || env.TERM !== 'dumb'))
+    mode === 'kitty' ||
+    (mode === 'auto' && !env.STY && (windowsTerminal(env) || env.TERM !== 'dumb'))
   );
 }
 function attributes(s) {
@@ -23,7 +22,9 @@ function attributes(s) {
 }
 const cellReply = /\x1b\[6;(\d+);(\d+)t/;
 export function capabilities(s) {
-  if (!attributes(s)?.includes('4')) return;
+  if (attributes(s)?.includes('4')) return geometry(s);
+}
+function geometry(s) {
   const size = cellReply.exec(s);
   const height = Number(size?.[1]),
     width = Number(size?.[2]);
@@ -35,19 +36,25 @@ export async function detect(
   output = process.stdout,
   env = process.env,
   theme = 'auto',
+  allowTmux = false,
 ) {
   if (mode === 'off') return { reason: 'graphics 已关闭' };
   if (!output.isTTY) return { reason: '输出不是交互终端' };
-  if (mode === 'sixel') return { cell: wtCell, reason: '手动指定' };
+  const passthrough = !!(env.TMUX && allowTmux);
+  if (mode === 'sixel' || mode === 'kitty')
+    return { cell: wtCell, protocol: mode, passthrough, reason: '手动指定' };
   if (!input.isTTY) return { reason: '输入不是交互终端' };
-  if (!candidate(mode, env)) return { reason: '当前 IDE、远程会话或终端环境不适合自动探测' };
+  if (!candidate(mode, env)) return { reason: '当前终端环境不适合自动探测' };
+  const askKitty = passthrough || (!env.TMUX && !windowsTerminal(env) && env.TERM_PROGRAM !== 'vscode');
+  const id = imageId();
+  const kittyReply = new RegExp(`\\x1b_Gi=${id}(?:,[^;\\x1b]*)?;([^\\x1b]*)\\x1b\\\\`);
   const raw = input.isRaw;
   let reply = '';
   try {
     input.setRawMode(true);
     await new Promise((resolve) => {
       let grace;
-      const timer = setTimeout(done, 500);
+      const timer = setTimeout(done, env.SSH_TTY ? 1200 : 500);
       function done() {
         clearTimeout(timer);
         clearTimeout(grace);
@@ -58,30 +65,50 @@ export async function detect(
         reply += chunk.toString('latin1');
         if (reply.length > 2048) return done();
         if (attributes(reply) && cellReply.test(reply)) {
-          if (theme !== 'auto' || backgroundReply.test(reply)) return done();
+          if ((!askKitty || kittyReply.test(reply)) && (theme !== 'auto' || backgroundReply.test(reply)))
+            return done();
           grace ??= setTimeout(done, 70);
         }
       }
       input.on('data', read);
       input.resume();
-      output.write((theme === 'auto' ? '\x1b]11;?\x1b\\' : '') + '\x1b[c\x1b[16t');
+      const queries = [
+        theme === 'auto' ? '\x1b]11;?\x1b\\' : '',
+        askKitty ? queryKitty(id) : '',
+        '\x1b[c',
+        '\x1b[16t',
+      ];
+      output.write(queries.map((q) => transport(q, passthrough)).join(''));
     });
   } finally {
     input.pause();
     input.setRawMode(!!raw);
-    const rest = reply.replace(backgroundReply, '').replace(/\x1b\[(?:\?[\d;]+c|6;\d+;\d+t)/g, '');
+    const rest = (askKitty ? reply.replace(kittyReply, '') : reply)
+      .replace(backgroundReply, '')
+      .replace(/\x1b\[(?:\?[\d;]+c|6;\d+;\d+t)/g, '');
     if (rest) input.unshift(Buffer.from(rest, 'latin1'));
   }
   const background = backgroundOf(reply);
-  const cell = capabilities(reply);
-  if (cell) return { cell, background, reason: '终端已确认' };
+  const kitty = askKitty && kittyReply.exec(reply)?.[1] === 'OK';
+  const protocol = kitty ? 'kitty' : 'sixel';
+  const cell = kitty ? geometry(reply) : capabilities(reply);
+  if (cell) return { cell, background, protocol, passthrough, reason: '终端已确认' };
+  if (kitty) return { reason: 'Kitty 已确认，但未取得有效的单元格尺寸（CSI 16 t）' };
+  if (env.TMUX && !passthrough)
+    return { reason: 'tmux 未确认图形和单元格尺寸；可在允许透传后设置 tmuxPassthrough: true' };
   const da = attributes(reply);
   if (!da) return { reason: '未收到终端能力应答（DA1）' };
-  if (!da.includes('4')) return { reason: '终端应答未声明 Sixel 支持' };
+  if (!da.includes('4')) return { reason: '终端未确认 Sixel 或 Kitty 支持' };
   if (cellReply.test(reply)) return { reason: '终端返回的单元格尺寸超出范围' };
   // Windows Terminal uses fixed virtual Sixel cells, independent of font DPI.
   if (windowsTerminal(env))
-    return { cell: wtCell, background, reason: '已确认 Sixel，使用 Windows Terminal 默认尺寸' };
+    return {
+      cell: wtCell,
+      protocol,
+      passthrough,
+      background,
+      reason: '已确认 Sixel，使用 Windows Terminal 默认尺寸',
+    };
   return { reason: '未收到单元格尺寸应答（CSI 16 t）' };
 }
 
@@ -93,18 +120,27 @@ export class Pictures {
   cache = new Map();
   constructor(cell, screen, options = {}) {
     this.theme = appearance(options.theme, options.background);
+    this.imageRoot = options.imageRoot;
     this.scale = options.scale ?? 1;
     this.fixedWidth = options.width || 0;
     this.cell = cell;
+    this.protocol = options.protocol ?? 'sixel';
+    this.passthrough = options.passthrough;
     // Each interior tile must end on a complete six-pixel Sixel band.
-    this.tileRows = cell.height % 2 === 0 ? 9 : 6;
+    this.tileRows = this.protocol === 'kitty' ? 0 : cell.height % 2 === 0 ? 9 : 6;
     this.screen = screen;
   }
-  picture = (src, columns) => {
-    const existing = this.bySource.get(src);
+  picture = (src, columns, kind = 'mermaid') => {
+    const key = kind === 'mermaid' ? src : kind + '\0' + src;
+    const existing = this.bySource.get(key);
     if (existing) return existing.block;
     if (this.byId.size >= 64 || columns < 20) return;
-    const v = vector(src, this.theme);
+    const v =
+      kind === 'math'
+        ? formula(src, this.theme)
+        : kind === 'image'
+          ? localImage(src, this.imageRoot, this.theme)
+          : vector(src, this.theme);
     if (!v) return;
     const { width, height } = this.cell;
     if (this.screen.rows < 4) return;
@@ -116,8 +152,8 @@ export class Pictures {
     const block = fenced(
       Array.from({ length: rows }, (_, i) => `~${id}.${String(i).padStart(2, '0')}~`),
     );
-    const item = { id, v, rows, block, maxWidth, inset: this.screen.columns - columns };
-    this.bySource.set(src, item);
+    const item = { id, src, v, rows, block, maxWidth, inset: this.screen.columns - columns };
+    this.bySource.set(key, item);
     this.byId.set(id, item);
     this.remember(item, maxWidth, image);
     return block;
@@ -136,7 +172,7 @@ export class Pictures {
     if (this.cache.size > 6) this.cache.delete(this.cache.keys().next().value);
     return cached;
   }
-  band(item, cols, first, count) {
+  band(item, cols, first, count, placement) {
     const { width, height } = this.cell;
     // When a narrow terminal expands, use its newly available columns. Keep
     // the original row allocation and honor any explicit --width cap.
@@ -155,11 +191,18 @@ export class Pictures {
       const top = first * height;
       // Sixel writes six pixels per band. Only an incomplete band could
       // spill into the next text row. Keep full bands at interior cuts.
-      const data = encode(cached.image, top, top + Math.floor((count * height) / 6) * 6);
+      const data =
+        this.protocol === 'kitty'
+          ? kittyPayload(cached.image, top, top + count * height)
+          : transport(
+              encode(cached.image, top, top + Math.floor((count * height) / 6) * 6),
+              this.passthrough,
+            );
       if (cached.bands.size >= 20) cached.bands.delete(cached.bands.keys().next().value);
       cached.bands.set(key, data);
     }
-    return cached.bands.get(key);
+    const data = cached.bands.get(key);
+    return this.protocol === 'kitty' ? transmitKitty(data, placement, this.passthrough) : data;
   }
   // Offline preview is linear: reserve the space before positioning the cursor.
   preview(text) {

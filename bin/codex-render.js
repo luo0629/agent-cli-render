@@ -2,42 +2,47 @@
 import { appearance, Headings } from '../src/appearance.js';
 import { readFileSync } from 'node:fs';
 import { configPath, initConfig, loadConfig, validate } from '../src/config.js';
-import { findCodex, interactive, native, bridge, version } from '../src/bridge.js';
+import { capabilities, locateCodex, route, version } from '../src/launcher.js';
+import { native, bridge } from '../src/bridge.js';
 import { profilePath, manageProfile } from '../src/profile.js';
 import { render } from '../src/stream.js';
 const pkgVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const help = `codex-render ${pkgVersion}  •  非官方 Codex CLI 终端增强工具
-  codex-render [--graphics auto|sixel|off] [--no-alt-screen] ["提示词"]
+  codex-render [--graphics auto|sixel|kitty|off] [--no-alt-screen] ["提示词"]
   codex-render [--theme auto|dark|light] [--scale 0.75..1.5]
   codex-render resume [--last | 会话 ID]
   codex-render preview [文件.md | -] [--width 80]    离线预览，- 为标准输入
-  codex-render graphics-test                       本地 Sixel 图形测试（无需登录）
+  codex-render graphics-test                       本地 Sixel / Kitty 图形测试（无需登录）
   codex-render config [init]                         查看配置 / 新建配置文件
   codex-render enable | disable | status [--profile-file <.ps1|.bashrc|.zshrc>]
-  codex-render --check                             检查本机环境
+  codex-render --check [Codex 参数...]              检查本机环境和交互启动方式
   codex-render --native [参数...]                   强制使用原版
-不支持的参数和非交互式命令交还原版处理。`;
+启用后 codex 的参数由官方 CLI 解释；无法通过增强模式等价执行时原样交给原版。`;
 async function graphics(cfg, preview = false) {
   if (cfg.mermaid !== 'auto') return { reason: 'mermaid 配置不是 auto' };
   if (cfg.graphics === 'off') return { reason: 'graphics 已关闭' };
   if (!process.stdout.isTTY) return { reason: '输出不是交互终端' };
   try {
     const { detect, Pictures } = await import('../src/graphics.js');
-    const { cell, background, reason } = await detect(
+    const { cell, background, reason, protocol, passthrough } = await detect(
       cfg.graphics,
       process.stdin,
       process.stdout,
       process.env,
       cfg.theme,
+      cfg.tmuxPassthrough,
     );
     if (!cell) return { reason };
     const pictures = new Pictures(cell, process.stdout, {
       theme: cfg.theme,
       scale: cfg.scale,
       width: cfg.width,
+      imageRoot: cfg.imageRoot,
       background,
+      protocol,
+      passthrough,
     });
-    const status = `Sixel ${cell.width}x${cell.height}（${reason} · ${pictures.theme.name}）`;
+    const status = `${protocol === 'kitty' ? 'Kitty' : 'Sixel'}${passthrough ? ' / tmux' : ''} ${cell.width}x${cell.height}（${reason} · ${pictures.theme.name}）`;
     if (preview) return { pictures, status };
     const { startTerminal } = await import('../src/terminal.js');
     cfg.picture = pictures.picture;
@@ -47,7 +52,7 @@ async function graphics(cfg, preview = false) {
     }
     return { terminal: (exe, args, env) => startTerminal(exe, args, env, pictures) };
   } catch (e) {
-    if (!preview) console.error('Sixel unavailable: ' + e.message);
+    if (!preview) console.error('Graphics unavailable: ' + e.message);
     return { reason: e.message };
   }
 }
@@ -67,12 +72,34 @@ async function main(args) {
     if (['-h', '--help'].includes(cmd)) return console.log(help);
     if (cmd === '--version') return console.log(`codex-render ${pkgVersion}`);
     if (cmd === '--check') {
-      const exe = findCodex();
+      const { exe, kind } = locateCodex();
+      const params = args.slice(1);
+      const api = capabilities(exe, route(params).backend);
+      const plan = route(params, api.names);
+      const fonts = await import('../src/art.js')
+        .then((m) => (m.fontsAvailable() ? 'available' : 'not found'))
+        .catch(() => 'renderer unavailable');
       const cfg = loadConfig();
       const { status, reason } = await graphics({ ...cfg, ...overrides }, true);
-      console.log(
-        `${exe}\n${version(exe)}\nNode ${process.version} · ${process.platform} ${process.arch}\nConfig: ${configPath()}\nGraphics: ${status ?? `text（${reason}）`}`,
-      );
+      const mode = !cfg.enabled
+        ? '配置已关闭'
+        : !plan.enhanced
+          ? (plan.reason ?? '原生命令或参数')
+          : !api.ready
+            ? '接口不兼容'
+            : null;
+      const details = [
+        exe,
+        version(exe),
+        `Node ${process.version} · ${process.platform} ${process.arch}`,
+        `Install: ${kind}`,
+        `Bridge: ${api.ready ? `--remote + app-server ${api.stdio.join(' ')} (help check)` : 'native only: missing remote/auth, stdio or server option'}`,
+        `Interactive route: ${mode ? `native (${mode})` : 'enhanced'}`,
+        `System fonts: ${fonts}`,
+        `Config: ${configPath()}`,
+        `Graphics: ${status ?? `text（${reason}） · 在支持图形的终端运行 graphics-test --graphics kitty 或 sixel`}`,
+      ];
+      console.log(details.join('\n'));
       return;
     }
     if (['enable', 'disable', 'status'].includes(cmd)) {
@@ -128,21 +155,31 @@ async function main(args) {
       return;
     }
   }
-  const exe = findCodex();
-  if (cmd === '--native') return native(exe, args.slice(1));
+  const install = locateCodex();
   if (integration) args = args.slice(1);
-  if (!process.stdin.isTTY || !process.stdout.isTTY || !interactive(args)) return native(exe, args);
+  else if (cmd === '--native') return native(install, args.slice(1));
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return native(install, args);
+  const plan = route(args);
+  const direct = (reason) => {
+    if (reason && (!integration || process.env.CODEX_RENDER_DEBUG === '1'))
+      console.error('codex-render: ' + reason);
+    return native(install, args);
+  };
+  if (!plan.enhanced) return direct(plan.reason);
+  const api = capabilities(install.exe, plan.backend);
+  if (!api.ready)
+    return direct('未检测到兼容的 Codex 远程接口，使用原版。运行 codex-render --check 查看详情。');
+  if (!route(args, api.names).enhanced) return direct();
   let cfg;
   try {
     cfg = loadConfig();
   } catch (e) {
-    console.error(e.message);
-    return native(exe, args);
+    return direct(e.message);
   }
-  if (!cfg.enabled) return native(exe, args);
+  if (!cfg.enabled) return direct();
   Object.assign(cfg, overrides);
   const { terminal } = await graphics(cfg);
-  bridge(exe, args, cfg, terminal);
+  bridge(install.exe, args, cfg, terminal, [...api.stdio, ...plan.backend]);
 }
 try {
   await main(process.argv.slice(2));
