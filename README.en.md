@@ -40,16 +40,22 @@ codex-render                  # Start a Codex session
 > [!TIP]
 > Seeing text boxes instead of graphics? Run `codex-render --check` to verify Sixel support.
 
-### Launch Directly with `codex` (Optional)
+### Keep Using the `codex` Command (Optional)
 
-Run `codex-render enable`, then reopen your shell. On Windows this uses PowerShell; on Linux and macOS it uses `$SHELL` to select Bash or Zsh. It backs up an existing profile and does not modify the official CLI. To pick a specific profile, append `--profile-file` and the path (`$PROFILE.CurrentUserAllHosts`, `~/.bashrc` or `~/.zshrc`) to each command.
+Prefer typing `codex` instead of `codex-render`? Run this once and **reopen your terminal**, then run `codex` or `codex resume --last` directly:
 
 ```sh
 codex-render enable
-codex-render status
+
+# Optional: target a specific shell profile manually
+# codex-render enable --profile-file $PROFILE.CurrentUserAllHosts  # Windows PowerShell
+# codex-render enable --profile-file ~/.zshrc                      # macOS / Linux Zsh
+# codex-render enable --profile-file ~/.bashrc                     # Linux Bash
 ```
 
-To remove the wrapper, run `codex-render disable` before `npm uninstall -g codex-render`.
+It automatically detects your shell, backs up your existing profile first, and never modifies the official binary.
+
+> To revert or uninstall, run `codex-render disable` (reopen your terminal to restore native `codex`), then `npm uninstall -g codex-render`.
 
 ## Example
 

@@ -40,16 +40,22 @@ codex-render                  # 启动 Codex 会话
 > [!TIP]
 > 若仅显示字符框，可运行 `codex-render --check` 检查终端的 Sixel 支持。
 
-### 使用 `codex` 命令直接启动（可选）
+### 用原来的 `codex` 命令启动（可选）
 
-运行 `codex-render enable` 后重新打开终端。Windows 默认接入 PowerShell，Linux 和 macOS 根据 `$SHELL` 选择 Bash 或 Zsh。接入前自动备份已有配置，不修改官方程序。也可以在各命令后加 `--profile-file` 指定路径（`$PROFILE.CurrentUserAllHosts`、`~/.bashrc` 或 `~/.zshrc`）。
+不想每次都输入 `codex-render`？运行下面命令后**重开终端**，之后直接运行 `codex` 或 `codex resume --last` 就会自动启用渲染增强：
 
 ```sh
 codex-render enable
-codex-render status
+
+# 若系统有多个 Shell 需手动指定配置文件（可选）：
+# codex-render enable --profile-file $PROFILE.CurrentUserAllHosts  # Windows PowerShell
+# codex-render enable --profile-file ~/.zshrc                      # macOS / Linux Zsh
+# codex-render enable --profile-file ~/.bashrc                     # Linux Bash
 ```
 
-取消接入请运行 `codex-render disable`；如需卸载，再运行 `npm uninstall -g codex-render`。
+该命令会自动适配当前终端，写入前先备份原配置文件，不修改官方程序。
+
+> 需要取消或卸载时，运行 `codex-render disable`（重开终端恢复原版），再执行 `npm uninstall -g codex-render`。
 
 ## 渲染示例
 
