@@ -33,7 +33,7 @@ node ./bin/codex-render.js
 
 ### 安装和接入 Shell
 
-推荐 `npm install -g codex-render`。离线安装时从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz` 与 `.sha256`，校验后运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex 或字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
+推荐 `npm install -g codex-render`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex 或字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
 
 ```sh
 codex-render --check

@@ -13,8 +13,8 @@
 - 保持 npm Trusted Publisher 指向 `luo0629/codex-render` 的 `publish.yml`，Environment 留空。不在仓库中保存 npm 登录令牌、验证码或 `.npmrc`。
 - 同步 `package.json`、`package-lock.json` 和双语文档，在 `.github/releases/vX.Y.Z.md` 手写公告，包括用户可见的变化、安装或升级步骤、附件选择和已知限制。缺少公告或正文过短时，发布前检查会失败。
 - 仅当仓库变量 `NPM_PUBLISH_ENABLED=true`、正式版本 `X.Y.Z` 未发布且推送到 `main` 或匹配的 `vX.Y.Z` 标签时才会发布。不要为同一版本同时推送分支和标签。关闭该变量可暂停自动发布。
-- 六个任务通过并核验所有 SHA-256 后，工作流通过 OIDC 发布已验证的通用 npm 包，再从同一提交创建带公告、六个离线包和六个校验文件的 GitHub Release。不要将离线包发布到 npm。若 npm 已成功而 GitHub 创建失败，从该次 Actions 下载已验证的附件，使用同一提交和公告补建 Release，切勿重复发布 npm 版本。
+- 六个任务通过并核验所有 SHA-256 后，工作流通过 OIDC 发布已验证的通用 npm 包，再从同一提交创建带公告、六个离线包的 GitHub Release。`.sha256` 文件仅用于构建和 CI 校验，不上传到 Release；用户可对照 GitHub 在每个安装包旁显示的摘要。不要将离线包发布到 npm。若 npm 已成功而 GitHub 创建失败，从该次 Actions 下载已验证的附件，使用同一提交和公告补建 Release，只附加六个 `.tgz` 文件，切勿重复发布 npm 版本。
 
-**English:** Pull requests and manual runs only verify. Each native runner tests the universal npm artifact and its own offline bundle. To release, update both version files and write `.github/releases/vX.Y.Z.md`. With trusted publishing enabled, a push to `main` or the matching tag publishes the tested universal archive once and attaches six platform bundles and checksums to the GitHub Release.
+**English:** Pull requests and manual runs only verify. Each native runner tests the universal npm artifact and its own offline bundle. To release, update both version files and write `.github/releases/vX.Y.Z.md`. With trusted publishing enabled, a push to `main` or the matching tag publishes the tested universal archive once and attaches only the six platform bundles to the GitHub Release. CI verifies the `.sha256` files internally; GitHub displays each archive’s SHA-256 digest.
 
 [Trusted publishing](https://docs.npmjs.com/trusted-publishers/) · [GitHub release events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#release)

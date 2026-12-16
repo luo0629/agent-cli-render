@@ -194,7 +194,7 @@ jobs:
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           npm publish "./dist/codex-render-${VERSION}.tgz" --access public --ignore-scripts --provenance --registry=https://registry.npmjs.org/
-      - name: Create GitHub Release with attached archive
+      - name: Create GitHub Release with six offline packages
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -203,6 +203,6 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v${VERSION}"
-          gh release create "$TAG" offline/*.tgz offline/*.sha256 \
+          gh release create "$TAG" offline/*.tgz \
             --target "$TARGET_SHA" --title "$TAG" \
             --notes-file ".github/releases/${TAG}.md" --latest
