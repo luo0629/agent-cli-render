@@ -27,9 +27,9 @@
 ## 快速开始
 
 > [!NOTE]
-> **运行环境**：Windows x64 · PowerShell · Node.js ≥ 22.12 · npm 版 `@openai/codex`。图形模式需要支持 Sixel 的 Windows Terminal 与微软雅黑字体。
+> **运行环境**：Windows、Linux（glibc）或 macOS，支持 x64 和 ARM64。需要 Node.js ≥ 22.12 和 npm 版 `@openai/codex`。图形模式自动使用系统字体，需要支持 Sixel 的终端；未探测到支持时保留文字排版。
 
-```powershell
+```sh
 npm install -g codex-render
 codex-render graphics-test    # 离线预览登录流程图，验证图形支持
 codex-render                  # 启动 Codex 会话
@@ -40,18 +40,14 @@ codex-render                  # 启动 Codex 会话
 
 ### 使用 `codex` 命令直接启动（可选）
 
-接入 PowerShell 后，重开终端即可直接运行 `codex`（自动备份原配置，不修改官方程序）：
+运行 `codex-render enable` 后重新打开终端。Windows 默认接入 PowerShell，Linux 和 macOS 根据 `$SHELL` 选择 Bash 或 Zsh。接入前自动备份已有配置，不修改官方程序。也可以在各命令后加 `--profile-file` 指定路径（`$PROFILE.CurrentUserAllHosts`、`~/.bashrc` 或 `~/.zshrc`）。
 
-```powershell
-codex-render enable --profile-file $PROFILE.CurrentUserAllHosts
+```sh
+codex-render enable
+codex-render status
 ```
 
-如需取消接入或卸载：
-
-```powershell
-codex-render disable --profile-file $PROFILE.CurrentUserAllHosts
-npm uninstall -g codex-render
-```
+取消接入请运行 `codex-render disable`；如需卸载，再运行 `npm uninstall -g codex-render`。
 
 ## 渲染示例
 
@@ -68,7 +64,7 @@ npm uninstall -g codex-render
 | 场景 | 命令 |
 | :--- | :--- |
 | 重新渲染上次会话 | `codex-render resume --last` |
-| 离线预览本地 Markdown | `codex-render preview .\design.md` |
+| 离线预览本地 Markdown | `codex-render preview ./design.md` |
 | 将图表缩放比例设为 90% | `codex-render --scale 0.9` |
 | 强制使用浅色 / 深色主题 | `codex-render --theme light` |
 | 关闭图形，仅保留文字排版 | `codex-render --graphics off` |
@@ -76,7 +72,7 @@ npm uninstall -g codex-render
 
 ## 配置
 
-运行 `codex-render config init` 创建配置文件（`%USERPROFILE%\.codex-render\config.json`），运行 `codex-render config` 查看当前生效值：
+运行 `codex-render config init` 创建配置文件（`~/.codex-render/config.json`），运行 `codex-render config` 查看当前生效值：
 
 ```json
 {
@@ -99,7 +95,7 @@ npm uninstall -g codex-render
 
 ## 工作原理
 
-Codex Render 是一个非官方的 Windows 本地显示适配器。它仅在内存中处理助手回复副本，并将图表直接绘制在原终端窗口中；输入、审批与会话历史仍完全由官方 CLI 管理，不修改官方二进制文件，也不会发起额外模型请求。
+Codex Render 是一个非官方的跨平台本地显示适配器。它仅在内存中处理助手回复副本，并将图表直接绘制在原终端窗口中；输入、审批与会话历史仍完全由官方 CLI 管理，不修改官方二进制文件，也不会发起额外模型请求。
 
 <p align="center">
   <img src="docs/pipeline.svg" width="840" alt="">

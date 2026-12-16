@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, delimiter } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
 import { findCodex } from '../src/bridge.js';
@@ -58,7 +66,7 @@ test(
     symlinkSync(entry, join(dir, 'codex'));
     assert.throws(() => findCodex(dir, 'darwin', 'arm64'), /npm install/);
     const bin = executable(join(root, 'vendor/aarch64-apple-darwin/bin/codex'));
-    assert.equal(findCodex(dir, 'darwin', 'arm64'), bin);
+    assert.equal(findCodex(dir, 'darwin', 'arm64'), realpathSync(bin));
   },
 );
 

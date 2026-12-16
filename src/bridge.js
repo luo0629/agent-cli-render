@@ -39,8 +39,8 @@ export function findCodex(search = process.env.PATH, platform = process.platform
         // Both the current and older npm layouts ship a native executable.
         for (const subdir of ['bin', 'codex']) {
           const file = path.join(base, 'vendor', `${cpu}-${target}`, subdir, bin);
-          if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
           try {
+            if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
             fs.accessSync(file, fs.constants.X_OK);
             return file;
           } catch {

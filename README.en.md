@@ -27,9 +27,9 @@
 ## Quick Start
 
 > [!NOTE]
-> **Requirements**: Windows x64 · PowerShell · Node.js ≥ 22.12 · npm `@openai/codex`. Inline graphics require Windows Terminal with Sixel support and Microsoft YaHei.
+> **Requirements**: Windows, Linux (glibc) or macOS · x64 or ARM64 · Node.js ≥ 22.12 · `@openai/codex` installed via npm. Inline graphics use installed system fonts and require a Sixel-capable terminal. Otherwise, auto mode keeps text formatting.
 
-```powershell
+```sh
 npm install -g codex-render
 codex-render graphics-test    # Test inline Sixel rendering offline
 codex-render                  # Start a Codex session
@@ -40,18 +40,14 @@ codex-render                  # Start a Codex session
 
 ### Launch Directly with `codex` (Optional)
 
-Add a removable PowerShell wrapper so you can reopen the terminal and run `codex` directly (backs up your existing profile without modifying the official binary):
+Run `codex-render enable`, then reopen your shell. On Windows this uses PowerShell; on Linux and macOS it uses `$SHELL` to select Bash or Zsh. It backs up an existing profile and does not modify the official CLI. To pick a specific profile, append `--profile-file` and the path (`$PROFILE.CurrentUserAllHosts`, `~/.bashrc` or `~/.zshrc`) to each command.
 
-```powershell
-codex-render enable --profile-file $PROFILE.CurrentUserAllHosts
+```sh
+codex-render enable
+codex-render status
 ```
 
-To remove the wrapper or uninstall:
-
-```powershell
-codex-render disable --profile-file $PROFILE.CurrentUserAllHosts
-npm uninstall -g codex-render
-```
+To remove the wrapper, run `codex-render disable` before `npm uninstall -g codex-render`.
 
 ## Example
 
@@ -68,7 +64,7 @@ Tables align CJK, Latin, and emoji columns by true terminal width, and automatic
 | Task | Command |
 | :--- | :--- |
 | Re-render the last session | `codex-render resume --last` |
-| Preview a local Markdown file offline | `codex-render preview .\design.md` |
+| Preview a local Markdown file offline | `codex-render preview ./design.md` |
 | Scale diagrams to 90% | `codex-render --scale 0.9` |
 | Force light / dark theme | `codex-render --theme light` |
 | Keep text formatting without graphics | `codex-render --graphics off` |
@@ -76,7 +72,7 @@ Tables align CJK, Latin, and emoji columns by true terminal width, and automatic
 
 ## Configuration
 
-Run `codex-render config init` to create `%USERPROFILE%\.codex-render\config.json` (or override with `CODEX_RENDER_CONFIG`), and `codex-render config` to inspect active settings:
+Run `codex-render config init` to create `~/.codex-render/config.json` (or override with `CODEX_RENDER_CONFIG`), and `codex-render config` to inspect active settings:
 
 ```json
 {
@@ -97,7 +93,7 @@ Run `codex-render config init` to create `%USERPROFILE%\.codex-render\config.jso
 
 ## How It Works
 
-Codex Render is an unofficial local display adapter for Windows. It processes a copy of assistant replies strictly in memory and renders diagrams inside the same terminal. Input, approvals, and session history remain managed by the official CLI, with zero binary patching and no extra model requests.
+Codex Render is an unofficial cross-platform local display adapter. It processes a copy of assistant replies strictly in memory and renders diagrams inside the same terminal. Input, approvals, and session history remain managed by the official CLI, with zero binary patching and no extra model requests.
 
 <p align="center">
   <img src="docs/pipeline.svg" width="840" alt="">
