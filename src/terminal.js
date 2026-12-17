@@ -109,9 +109,10 @@ export class Overlay {
     const layer = this.draw(term, dirty);
     let erase = '';
     if (term.buffer.active.type === 'alternate' && !frame.includes('\x1b[?1049')) {
-      for (const [y, { x, marker }] of old) {
+      for (const [y, { x, cols, marker }] of old) {
         if (this.occupied.has(y) || y >= term.rows || x >= term.cols - 1) continue;
-        erase += move(y, x) + `\x1b[${term.cols - x - 1}X`;
+        const clearCols = Math.min(cols ?? term.cols - x - 1, term.cols - x - 1);
+        erase += move(y, x) + `\x1b[${clearCols}X`;
         // An unchanged cell is omitted from the TUI diff. If the old ID
         // shares a letter with the new text, restore just that letter.
         const line = term.buffer.active.getLine(y);
@@ -134,29 +135,50 @@ export class Overlay {
     const groups = [];
     this.occupied = new Map();
     for (let y = 0; y < term.rows - 1; y++) {
-      const text = b.getLine(b.baseY + y)?.translateToString(true) || '';
-      const m = /^([ •●]*)~([0-9a-f]{10})\.(\d{2})~$/.exec(text);
+      const line = b.getLine(b.baseY + y);
+      const text = line?.translateToString(true) || '';
+      const m = /^([ •●]*)~([0-9a-f]{10})\.(\d{2})~(.*)/.exec(text);
       if (!m) continue;
       const item = this.pictures.byId.get(m[2]);
       const x = m[1].length,
         i = Number(m[3]);
       if (!item || i >= item.rows) continue;
-      if (b.type === 'alternate') this.occupied.set(y, { x, marker: text.slice(x) });
+      // OpenTUI fills empty cells and may draw a separate pane on the same row.
+      const markerLen = 15;
+      const baseCell = line.getCell(x);
+      const baseBg = baseCell?.getBgColor(),
+        baseBgMode = baseCell?.getBgColorMode();
+      let rightEdge = x + markerLen;
+      for (; rightEdge < term.cols; rightEdge++) {
+        const cell = line.getCell(rightEdge);
+        if (
+          cell.getChars().trim() ||
+          cell.getBgColor() !== baseBg ||
+          cell.getBgColorMode() !== baseBgMode
+        )
+          break;
+      }
+      if (rightEdge < term.cols && (rightEdge - x - markerLen < 2 || rightEdge - x < 20)) continue;
+      const rowCols = rightEdge - x - 1;
+      if (rowCols < 2) continue;
+      if (b.type === 'alternate')
+        this.occupied.set(y, { x, cols: rowCols, marker: text.slice(x, x + markerLen) });
       const prev = groups.at(-1);
       if (
         prev?.item === item &&
         prev.x === x &&
         prev.y + prev.count === y &&
         prev.first + prev.count === i
-      )
+      ) {
         prev.count++;
-      else groups.push({ item, x, y, first: i, count: 1 });
+        prev.cols = Math.min(prev.cols, rowCols);
+      } else groups.push({ item, x, y, first: i, count: 1, cols: rowCols });
     }
     const seen = new Set();
     const next = new Map();
     let out = '';
-    for (const { item, x, y, first, count } of groups) {
-      const key = [item.id, x, y, first, count, term.cols, b.type].join(':');
+    for (const { item, x, y, first, count, cols } of groups) {
+      const key = [item.id, x, y, first, count, cols, b.type].join(':');
       seen.add(key);
       if (this.previous.has(key) && dirty !== true && !dirty?.has?.(item.id)) {
         if (this.placements.has(key)) {
@@ -167,7 +189,6 @@ export class Overlay {
       }
       const placement =
         this.pictures.protocol === 'kitty' && b.type === 'alternate' ? imageId() : undefined;
-      const cols = term.cols - x - 1;
       let data;
       try {
         // Start at the first visible row. Only the last tile can be short:

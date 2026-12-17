@@ -116,8 +116,9 @@ export function integrationStatus(file, name) {
   if (status === legacyAI) return 'legacy-ai';
   return status;
 }
+const supported = ['codex', 'claude', 'opencode'];
 export function manageProfile(action, file, script = entry, name = 'codex') {
-  if (!['codex', 'claude'].includes(name) || !['enable', 'disable', 'status'].includes(action))
+  if (!supported.includes(name) || !['enable', 'disable', 'status'].includes(action))
     throw Error('Invalid profile request');
   const powershell = isPowerShell(file);
   const present = existsSync(file);
@@ -146,7 +147,6 @@ export function manageProfile(action, file, script = entry, name = 'codex') {
       throw Error('Disable the legacy Codex integration first.');
   }
   const removingLegacy = name === 'codex' && !!legacy;
-  const supported = ['codex', 'claude'];
   const names = supported.filter((id) =>
     block?.body.includes(`function ${powershell ? 'global:' : ''}${id} {`),
   );

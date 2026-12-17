@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center">在 Codex CLI 和 Claude Code 的回复里直接看 Mermaid 图、对齐表格与提示块，无需切换窗口。</p>
+<p align="center">在 Codex CLI、Claude Code 和 OpenCode 的回复里直接看 Mermaid 图、对齐表格与提示块，无需切换窗口。</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/agent-cli-render"><img src="https://img.shields.io/npm/v/agent-cli-render?color=cb3837&amp;logo=npm&amp;logoColor=white" alt="npm version"></a>
@@ -36,7 +36,7 @@
 
 ## 快速开始
 
-需要 Node.js ≥ 22.12，以及 Codex CLI 或 Claude Code（≥ 2.1.152）。
+需要 Node.js ≥ 22.12，以及 Codex CLI、Claude Code（≥ 2.1.152）或 OpenCode（支持 `serve` 和 `attach`）。
 
 **1. 安装并打开选择界面。**
 
@@ -49,7 +49,7 @@ agent-render
 
 <p align="center"><img src="docs/setup-zh.png" width="760" alt="agent-render 交互式接入选择界面"></p>
 
-重新打开终端，直接运行 `codex` 或 `claude`，试着问：**用 Mermaid 画一个用户登录流程图。**
+重新打开终端，直接运行 `codex`、`claude` 或 `opencode`，试着问：**用 Mermaid 画一个用户登录流程图。**
 
 如果只看到文字，退出会话后运行 `agent-render graphics-test`，检查终端能否显示图片。
 
@@ -60,7 +60,10 @@ agent-render
 ```sh
 agent-render codex
 agent-render claude
+agent-render opencode
 ```
+
+OpenCode 的新回复和恢复的历史消息都能渲染，保存在会话里的仍是原始 Markdown。若找不到 `opencode`，可将 `AGENT_CLI_RENDER_OPENCODE_BIN` 设为原生可执行文件的绝对路径（不是启动脚本）。
 
 取消接入或卸载（接入时会自动备份 Shell 配置）：
 
@@ -86,6 +89,8 @@ npm uninstall -g agent-cli-render  # 卸载
 | 检查安装和终端支持 | `agent-render doctor` |
 | 继续上次 Claude Code 会话 | `agent-render claude --continue` |
 | 继续上次 Codex 会话 | `agent-render codex resume --last` |
+| 继续上次 OpenCode 会话 | `agent-render opencode --continue` |
+| 检查 OpenCode 交互启动方式 | `agent-render --check opencode` |
 | 离线预览本地 Markdown | `agent-render preview ./design.md` |
 | 将图表缩放比例设为 90% | `agent-render --scale 0.9` |
 | 强制使用浅色 / 深色主题 | `agent-render --theme light` |

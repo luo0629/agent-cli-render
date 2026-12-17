@@ -1,10 +1,11 @@
 {
   "name": "agent-cli-render",
   "version": "0.5.3",
-  "description": "Render Mermaid diagrams and Markdown tables inline in Codex CLI and Claude Code on Windows, Linux and macOS (unofficial).",
+  "description": "Render Mermaid diagrams and Markdown tables inline in Codex CLI, Claude Code and OpenCode on Windows, Linux and macOS (unofficial).",
   "keywords": [
     "codex",
     "claude-code",
+    "opencode",
     "mermaid",
     "markdown",
     "sixel",
@@ -50,6 +51,7 @@
     "test": "node --test test/*.test.js",
     "test:e2e": "node test/native.cjs",
     "test:claude": "node test/claude-e2e.js off && node test/claude-e2e.js sixel && node test/claude-e2e.js kitty",
+    "test:opencode": "node test/opencode-e2e.js off && node test/opencode-e2e.js sixel && node test/opencode-e2e.js kitty",
     "demo": "node bin/agent-cli-render.js preview examples/demo.md --width 76",
     "format": "prettier --write src bin test",
     "demo:graphics": "node bin/agent-cli-render.js preview examples/graphics.md --graphics auto",

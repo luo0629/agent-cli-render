@@ -10,6 +10,7 @@ import { integrationStatus, manageProfile } from '../src/profile.js';
 import { applySetupChanges, createSetupState, reduceSetupKey, renderSetupFrame } from '../src/setup.js';
 import * as codex from '../src/adapters/codex.js';
 import * as claude from '../src/adapters/claude.js';
+import * as opencode from '../src/adapters/opencode.js';
 
 const ready = { installed: true, ready: true, statusCode: 'ready', integration: 'disabled' };
 const first = { ...ready, id: 'codex', label: 'Codex CLI', command: 'codex', version: '0.177.4' };
@@ -21,6 +22,7 @@ const second = {
   version: '2.1.348',
   minVersion: '2.1.152',
 };
+const third = { ...ready, id: 'opencode', label: 'OpenCode', command: 'opencode', version: '1.14.33' };
 const missing = { ...first, installed: false, ready: false, statusCode: 'missing', version: null };
 const outdated = { ...second, ready: false, statusCode: 'outdated', version: '2.1.100' };
 const options = {
@@ -41,6 +43,7 @@ test('probes report missing CLIs without throwing when discovery fails', () => {
   for (const [adapter, item] of [
     [codex, first],
     [claude, second],
+    [opencode, third],
   ]) {
     const key = `AGENT_CLI_RENDER_${item.id.toUpperCase()}_BIN`;
     const old = process.env[key];
@@ -127,7 +130,7 @@ test('status, diffs and inline explanations are localized', () => {
 });
 
 test('all rows align by terminal cells across themes, widths, CJK paths, notices and NO_COLOR', () => {
-  const state = press(createSetupState([missing, outdated]), 'j', 'space');
+  const state = press(createSetupState([missing, outdated, third]), 'up', 'space');
   const profile = 'C:\\Users\\' + '用户目录📁'.repeat(20) + '\\profile.ps1';
   for (const locale of ['zh', 'en'])
     for (const cols of [50, 62, 68, 71, 80, 110]) {
@@ -246,6 +249,7 @@ test('non-TTY bare invocation shows help, explicit setup fails, launch routes st
         ...process.env,
         AGENT_CLI_RENDER_CODEX_BIN: 'invalid',
         AGENT_CLI_RENDER_CLAUDE_BIN: 'invalid',
+        AGENT_CLI_RENDER_OPENCODE_BIN: 'invalid',
       },
       encoding: 'utf8',
       input: '\n',
@@ -260,7 +264,10 @@ test('non-TTY bare invocation shows help, explicit setup fails, launch routes st
   }
   const explicit = run('setup');
   assert.equal(explicit.status, 1);
-  assert.match(explicit.stderr, /交互式终端.*agent-render enable codex.*agent-render enable claude/);
+  assert.match(
+    explicit.stderr,
+    /交互式终端.*agent-render enable codex.*agent-render enable claude.*agent-render enable opencode/,
+  );
   for (const args of [
     ['--graphics', 'off'],
     ['--theme', 'light'],
@@ -268,6 +275,7 @@ test('non-TTY bare invocation shows help, explicit setup fails, launch routes st
     ['resume', '--last'],
     ['--as-codex', 'setup'],
     ['--as-claude', 'setup'],
+    ['--as-opencode', 'setup'],
     ['--native'],
   ])
     assert.match(run(...args).stderr, /must be an absolute path/);

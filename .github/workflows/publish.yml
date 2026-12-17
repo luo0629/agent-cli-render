@@ -97,7 +97,7 @@ jobs:
           - { runner: macos-15-intel, target: darwin-x64 }
           - { runner: macos-latest, target: darwin-arm64 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -144,6 +144,13 @@ jobs:
           npm install -g @anthropic-ai/claude-code@2.1.348 --no-audit --no-fund
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run test:claude
+      - name: Exercise OpenCode with an isolated local model fixture
+        if: matrix.target == 'win32-x64'
+        shell: pwsh
+        run: |
+          npm install -g opencode-ai@1.14.33 --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run test:opencode
       - name: Check current Codex CLI compatibility with the same local fixture
         if: matrix.target == 'linux-x64'
         run: |

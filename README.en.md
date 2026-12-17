@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center">Read Mermaid diagrams, aligned tables, and callouts right in Codex CLI and Claude Code without switching windows.</p>
+<p align="center">Read Mermaid diagrams, aligned tables, and callouts right in Codex CLI, Claude Code, and OpenCode without switching windows.</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/agent-cli-render"><img src="https://img.shields.io/npm/v/agent-cli-render?color=cb3837&amp;logo=npm&amp;logoColor=white" alt="npm version"></a>
@@ -36,7 +36,7 @@
 
 ## Quick Start
 
-You need Node.js ≥ 22.12 and either Codex CLI or Claude Code (≥ 2.1.152).
+You need Node.js ≥ 22.12 and one of Codex CLI, Claude Code (≥ 2.1.152), or OpenCode (with `serve` and `attach`).
 
 **1. Install and open the selector.**
 
@@ -49,7 +49,7 @@ agent-render
 
 <p align="center"><img src="docs/setup-en.png" width="760" alt="agent-render interactive CLI setup screen"></p>
 
-Reopen your terminal and run `codex` or `claude` directly. Try asking: **Draw a user login flowchart in Mermaid.**
+Reopen your terminal and run `codex`, `claude`, or `opencode` directly. Try asking: **Draw a user login flowchart in Mermaid.**
 
 If you only see text, exit the session and run `agent-render graphics-test` to check whether your terminal can display images.
 
@@ -60,7 +60,10 @@ Run a single session without editing your shell profile:
 ```sh
 agent-render codex
 agent-render claude
+agent-render opencode
 ```
+
+OpenCode renders both new replies and resumed history while keeping the original Markdown in the session. If `opencode` isn't found, set `AGENT_CLI_RENDER_OPENCODE_BIN` to the absolute path of its native executable, not a launcher script.
 
 Restore the original commands or uninstall (your shell profile is backed up before any edits):
 
@@ -86,6 +89,8 @@ Tables align CJK, Latin, and emoji columns by true terminal width, and automatic
 | Check your setup and terminal support | `agent-render doctor` |
 | Resume the last Claude Code session | `agent-render claude --continue` |
 | Resume the last Codex session | `agent-render codex resume --last` |
+| Resume the last OpenCode session | `agent-render opencode --continue` |
+| Check the OpenCode launch mode | `agent-render --check opencode` |
 | Preview a local Markdown file offline | `agent-render preview ./design.md` |
 | Scale diagrams to 90% | `agent-render --scale 0.9` |
 | Force light / dark theme | `agent-render --theme light` |

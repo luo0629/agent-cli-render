@@ -5,20 +5,22 @@ import { configPath, initConfig, loadConfig, validate } from '../src/config.js';
 import { graphics } from '../src/display.js';
 import * as codex from '../src/adapters/codex.js';
 import * as claude from '../src/adapters/claude.js';
+import * as opencode from '../src/adapters/opencode.js';
 import { profilePath, manageProfile } from '../src/profile.js';
 import { MarkdownStream, render } from '../src/stream.js';
 import { once } from 'node:events';
 const adapters = new Map([
   ['codex', codex],
   ['claude', claude],
+  ['opencode', opencode],
 ]);
 
 const pkgVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-const help = `agent-cli-render ${pkgVersion}  •  Codex CLI / Claude Code 非官方终端增强工具
+const help = `agent-cli-render ${pkgVersion}  •  Codex CLI / Claude Code / OpenCode 非官方终端增强工具
   短命令 agent-render 与 agent-cli-render 完全等价。
   agent-render 或 agent-render setup [--profile-file <路径>]  交互式选择要接入 Shell 的 CLI
-  agent-cli-render codex | claude [官方 CLI 参数...]   临时启动，不修改 Shell 配置
-  agent-cli-render doctor [codex | claude]             诊断已安装的 CLI
+  agent-cli-render codex | claude | opencode [官方 CLI 参数...]   临时启动，不修改 Shell 配置
+  agent-cli-render doctor [codex | claude | opencode]             诊断已安装的 CLI
   agent-cli-render [--graphics auto|sixel|kitty|off] [--no-alt-screen] ["提示词"]
   agent-cli-render [--theme auto|dark|light] [--scale 0.75..1.5]
   agent-cli-render resume [--last | 会话 ID]
@@ -26,10 +28,10 @@ const help = `agent-cli-render ${pkgVersion}  •  Codex CLI / Claude Code 非�
   agent-cli-render preview [文件.md | -] [--width 80]    离线预览，- 为标准输入
   agent-cli-render graphics-test                       本地 Sixel / Kitty 图形测试（无需登录）
   agent-cli-render config [init]                         查看配置 / 新建配置文件
-  agent-cli-render enable | disable | status [codex | claude | --all] [--profile-file <.ps1|.bashrc|.zshrc>]
-  agent-cli-render --check [codex | claude] [参数...]              检查本机环境和交互启动方式
-  agent-cli-render --native [codex | claude] [参数...]                   强制使用原版
-启用后 codex 和 claude 的参数由官方 CLI 解释；无法通过增强模式等价执行时原样交给原版。`;
+  agent-cli-render enable | disable | status [codex | claude | opencode | --all] [--profile-file <.ps1|.bashrc|.zshrc>]
+  agent-cli-render --check [codex | claude | opencode] [参数...]              检查本机环境和交互启动方式
+  agent-cli-render --native [codex | claude | opencode] [参数...]                   强制使用原版
+启用后 codex、claude 和 opencode 的参数由官方 CLI 解释；无法通过增强模式等价执行时原样交给原版。`;
 const cleanInput = (input) => input.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
 async function main(args) {
   const setup = args[0] === 'setup';
@@ -40,7 +42,7 @@ async function main(args) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
       if (setup)
         throw Error(
-          'setup 需要交互式终端。请改用 agent-render enable codex 或 agent-render enable claude。',
+          'setup 需要交互式终端。请改用 agent-render enable codex、agent-render enable claude 或 agent-render enable opencode。',
         );
       return console.log(help);
     }
@@ -57,7 +59,7 @@ async function main(args) {
   }
   while (options.includes(args[0])) take(args, 0);
   const [cmd, action] = args;
-  const integration = cmd === '--as-codex' || cmd === '--as-claude';
+  const integration = Boolean(cmd?.startsWith('--as-') && adapters.has(cmd.slice(5)));
   if (!integration) {
     if (['-h', '--help'].includes(cmd)) return console.log(help);
     if (cmd === '--version') return console.log(`agent-cli-render ${pkgVersion}`);

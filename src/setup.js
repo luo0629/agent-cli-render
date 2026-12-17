@@ -139,13 +139,14 @@ export function renderSetupFrame(
   const target = en ? 'Shell profile' : 'Shell 配置';
   row(`${c.muted(target)}  ${c.sky(middle(profile, inner - width(target) - 2))}`);
 
+  const cmdWidth = Math.max(6, ...state.items.map((item) => width(item.command)));
   for (const [i, item] of state.items.entries()) {
     row();
     const focused = i === state.cursor;
     const pointer = focused ? c.teal('❯', true) : ' ';
     const box = item.checked ? c.teal('[✓]') : c.muted(item.ready ? '[ ]' : '[–]');
     const label = c.text(pad(item.label, 11), focused);
-    const left = `${pointer} ${box}  ${label}  ${c.muted(pad(item.command, 6))}`;
+    const left = `${pointer} ${box}  ${label}  ${c.muted(pad(item.command, cmdWidth))}`;
     const status = availability(item, en, c);
     const right = badge(item, en, c);
     const gap = inner >= 66 ? 6 : 2;

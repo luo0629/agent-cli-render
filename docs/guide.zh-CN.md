@@ -9,19 +9,36 @@
 `agent-cli-render` 和 `agent-render` 是同一程序的两个命令，参数、配置和 Shell 接入共用。
 
 ```sh
-agent-cli-render doctor                     # 检查所有适配器；缺少其中一个不影响另一个
+agent-cli-render doctor                     # 检查所有适配器；缺少其中一个不影响其他 CLI
 agent-cli-render codex resume --last
 agent-cli-render claude --continue
+agent-cli-render opencode --continue
 agent-cli-render --graphics off claude      # 强制文字排版
 agent-cli-render --native claude            # 绕过增强
 agent-cli-render --check claude --model sonnet
 ```
 
-渲染选项放在 `codex` / `claude` **之前**，后面的参数原样交给相应 CLI。带启动参数但省略 CLI 名时默认使用 Codex；不带参数时，交互式终端会打开接入选择界面，非交互环境则显示帮助。可分别用 `AGENT_CLI_RENDER_CODEX_BIN`、`AGENT_CLI_RENDER_CLAUDE_BIN` 指向原生可执行文件的绝对路径。两者独立安装，互不依赖。
+渲染选项放在 `codex` / `claude` / `opencode` **之前**，后面是相应 CLI 的参数。带启动参数但省略 CLI 名时默认使用 Codex；不带参数时，交互式终端会打开接入选择界面，非交互环境则显示帮助。可分别用 `AGENT_CLI_RENDER_CODEX_BIN`、`AGENT_CLI_RENDER_CLAUDE_BIN`、`AGENT_CLI_RENDER_OPENCODE_BIN` 指向原生可执行文件的绝对路径。三者独立安装，互不依赖。
 
 **Claude Code**：需要 ≥ 2.1.152；实际测试版本为 2.1.348。通过一次性的 `--settings` 注入 [MessageDisplay](https://code.claude.com/docs/en/hooks#messagedisplay) HTTP Hook，仅监听 `127.0.0.1` 随机端口和本次启动的随机路径，进程退出时关闭。无需安装插件，不读 transcript，不写 Claude 配置。按会话、轮次和消息分别缓存未结束的 Markdown 块；图片由外层 PTY 在预留行绘制，Hook 本身只返回显示文本。只增强新回复，不重写历史记录；恢复的旧消息、详细模式及受组织策略限制的 Hook 可能显示原文。复制图形占位区不等于复制源码，可配置 `diagramSource: "below"`。图形异常时先用 `agent-cli-render --graphics off claude` 对照。
 
 `claude -p`、帮助、管理命令、非交互输入输出、自带 `--settings`、未知选项和不满足版本要求的调用按原命令执行。`doctor` 仅检查版本和本机环境，不能确认 Hook 策略。`agent-cli-render pipe` 从标准输入流式读取纯 Markdown（不是 JSON 事件流），不启动任何模型；输入为管道时无法自动协商图形协议，可明确指定 `agent-cli-render --graphics sixel pipe`。输出重定向时不生成图形控制码。
+
+## OpenCode 工作方式与边界
+
+```sh
+agent-render opencode                       # 临时启动
+agent-render opencode ./project -c          # 在项目目录继续上次会话
+agent-render opencode -s <会话ID>            # 恢复指定会话
+agent-render --check opencode               # 检查 serve 和 attach 接口
+agent-render --native opencode -c           # 用原版查看原文
+```
+
+在 OpenCode 1.14.33 上验证。增强模式在项目目录启动官方 `opencode serve`，再用 `opencode attach` 连接临时 HTTP 代理。两端仅监听 `127.0.0.1`，使用随机端口和每次启动新生成的密码。退出界面后关闭代理和后台服务，无需改动 OpenCode 的安装文件或配置。
+
+代理只处理发往界面的助手文本，包括实时 SSE 增量、完成后的消息和加载的历史记录。用户输入、推理、工具结果和发往服务器的请求不做转换，存储的会话和模型上下文保留原文。复制界面内容时可能得到排版后的文本。终端宽度达到 120 列时，排版为右侧栏预留 42 列；图形按可见聊天区域绘制，不覆盖侧栏。
+
+交互模式支持一个项目目录、`-c` / `--continue`、`-s` / `--session`、`--fork`、`--pure`、`--print-logs` 和 `--log-level`。子命令（如 `run`、`serve`、`attach`）、帮助、版本查询、非交互输入输出，以及 `--model`、`--agent`、`--prompt`、网络选项或未知参数均交回原版。接口不兼容或后台服务启动失败时也会回退。可用 `agent-render doctor opencode` 检查安装和接口。
 
 ## 图形渲染
 
@@ -37,7 +54,7 @@ agent-cli-render --check claude --model sonnet
 
 ## 从源码试用
 
-支持 Windows、Linux（glibc）、macOS 的 x64 和 ARM64 环境。需要 Node.js ≥ 22.12；使用 Codex 交互功能前请安装官方 Codex CLI（npm、Homebrew 或独立二进制），确保其命令目录在 `PATH` 上；也可用 `AGENT_CLI_RENDER_CODEX_BIN` 指定原生程序的绝对路径，不要指向脚本。只做本地 `preview` 或 `graphics-test` 无需安装 Codex。
+支持 Windows、Linux（glibc）、macOS 的 x64 和 ARM64 环境。需要 Node.js ≥ 22.12；使用交互功能前请安装所需的官方 CLI，确保其命令目录在 `PATH` 上；也可用上述环境变量指定原生程序的绝对路径，不要指向脚本。只做本地 `preview` 或 `graphics-test` 无需安装任何模型 CLI。
 
 ```sh
 git clone https://github.com/luo0629/agent-cli-render.git
@@ -52,17 +69,18 @@ node ./bin/agent-cli-render.js codex
 
 ### 安装和接入 Shell
 
-推荐直接使用 `npm install -g agent-cli-render` 安装；也可以在仓库根目录用 `npm pack --ignore-scripts` 打包，再运行 `npm install -g ./agent-cli-render-0.5.3.tgz`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex、Claude Code 或字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
+推荐直接使用 `npm install -g agent-cli-render` 安装；也可以在仓库根目录用 `npm pack --ignore-scripts` 打包，再运行 `npm install -g ./agent-cli-render-0.5.3.tgz`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex、Claude Code、OpenCode 或字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
 
 在交互式终端运行 `agent-render`（或 `agent-render setup`）。首次接入时会预选所有可用的 CLI；已有接入时则显示当前勾选状态。用 ↑↓ 或 j/k 移动，空格切换勾选，a 全选或取消全选可用项。确认 Shell 配置路径和待生效的改动后按 Enter 保存，按 Esc 取消。保留勾选的旧版接入会自动迁移；即使 CLI 已卸载，也能取消勾选来移除接入。
 
-重新打开同类型的 Shell 后，直接运行已接入的 `codex` 或 `claude`。若不想修改配置，用 `agent-render codex` 或 `agent-render claude` 临时启动。
+重新打开同类型的 Shell 后，直接运行已接入的 `codex`、`claude` 或 `opencode`。若不想修改配置，用 `agent-render codex`、`agent-render claude` 或 `agent-render opencode` 临时启动。
 
 脚本或非交互环境可以直接指定操作：
 
 ```sh
 agent-render enable codex       # 接入 Codex CLI
 agent-render enable claude      # 接入 Claude Code
+agent-render enable opencode    # 接入 OpenCode
 agent-render status --all       # 检查接入状态
 agent-render disable claude     # 只停用 Claude Code
 ```
@@ -84,7 +102,7 @@ npm uninstall -g agent-cli-render
 
 ## 渲染策略
 
-- **Mermaid 文字模式**：Codex 会把短图交还原生渲染；Claude 和 `pipe` 模式也会为短流程图生成字符图。长横图根据估算宽度和边数改成紧凑纵向字符图；节点按终端显示宽度换行，优先使用中文词边界。不拆分 emoji 或组合字符。带回路、子图、多个分支的图表放不下时，用编号和有方向的连线表达相邻关系。
+- **Mermaid 文字模式**：Codex 会把短图交还原生渲染；Claude、OpenCode 和 `pipe` 模式也会为短流程图生成字符图。长横图根据估算宽度和边数改成紧凑纵向字符图；节点按终端显示宽度换行，优先使用中文词边界。不拆分 emoji 或组合字符。带回路、子图、多个分支的图表放不下时，用编号和有方向的连线表达相邻关系。
 - **扩展图表**：支持常用 `sequenceDiagram`、`classDiagram`、`erDiagram`、`stateDiagram-v2`、`xychart-beta` 的字符转换。饼图以百分比条形图显示，思维导图以缩进树显示，甘特图以分组任务清单显示（不计算日历跨度）。这些是终端表示，不保证复刻 Mermaid.js 的全部语法、配色和布局。非常复杂、过大或无法解析的输入尽量原样交还官方 CLI。
 - **表格**：以实际显示列宽对齐中英文、emoji 和数字；根据内容分配列宽、支持折行和冒号指定对齐。列太多时改成逐行字段列表。建议在行首使用 `|`；无外侧竖线的表头需要另起段落且第一处分隔符位于前 17 个字符内。文本框中的 Markdown 链接和样式可能按字面展示。
 - **提示块**：将 `> [!NOTE]`、`TIP`、`IMPORTANT`、`WARNING`、`CAUTION` 转为带中文标题的字符框。普通引用、代码块与嵌套示例不做转换。
@@ -149,6 +167,7 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm test
 npm run test:e2e
 npm run test:claude
+npm run test:opencode
 npm pack --ignore-scripts
 npm run pack:platform
 ```
@@ -157,8 +176,10 @@ npm run pack:platform
 
 `test/claude-e2e.js` 在临时目录和隔离配置中启动真实 Claude Code，配合本地模拟模型检查字符图、Sixel、Kitty、表格和提示块。
 
+`test/opencode-e2e.js` 使用隔离的临时目录、真实 OpenCode 和本地模拟模型，检查三种显示模式下的流式回复、历史恢复、宽屏侧栏和存储原文。
+
 `test/native.cjs` 使用 npm 版 Codex、临时 `CODEX_HOME`、临时 Shell 配置和本地模拟服务，不会调用真实模型。测试通过伪终端模拟 Sixel 能力应答、检查 Kitty 输出与命令参数，解码图像，检查滚动、缩放、输入和历史恢复。它不能代替在具体终端中进行视觉验收。测试夹具保存在 `work/`，不打入安装包。
 
 ## 开源许可
 
-本项目采用 [MIT License](../LICENSE) 开源。第三方依赖、官方 Codex CLI 与 Claude Code 分别遵循其自身的许可。
+本项目采用 [MIT License](../LICENSE) 开源。第三方依赖、官方 Codex CLI、Claude Code 与 OpenCode 分别遵循其自身的许可。

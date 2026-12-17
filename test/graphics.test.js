@@ -484,3 +484,47 @@ test('large synchronized updates keep Unicode and DCS bytes intact across bounde
   assert.ok(chunks.length > 10 && chunks.every((chunk) => chunk.toString().length <= 8192));
   assert.equal(Buffer.concat(chunks).toString(), frame);
 });
+
+test('OpenTUI filled rows stop at sidebar colors or text, and repaint when the sidebar closes', async () => {
+  const term = new xterm.Terminal({ cols: 140, rows: 10, allowProposedApi: true });
+  const id = 'a123456789';
+  const widths = [];
+  const overlay = new Overlay({
+    byId: new Map([[id, { id, rows: 3 }]]),
+    band(_, cols) {
+      widths.push(cols);
+      return 'pixels';
+    },
+  });
+  const bg = '\x1b[48;2;10;10;10m',
+    sidebar = '\x1b[48;2;20;20;20m';
+  const row = (n) => `\x1b[${n + 1};1H${bg}     ~${id}.0${n}~`;
+  await write(
+    term,
+    '\x1b[?1049h' +
+      row(0) +
+      ' '.repeat(78) +
+      sidebar +
+      '   Context' +
+      row(1) +
+      ' '.repeat(80) +
+      'LSP' +
+      row(2) +
+      ' inline text',
+  );
+  const first = overlay.draw(term);
+  assert.deepEqual(widths, [92]);
+  assert.equal(first.match(/\x1b\[92X/g).length, 2);
+  assert.equal(overlay.occupied.size, 2);
+  assert.equal(overlay.draw(term), '');
+  const frame = '\x1b[?2026h\x1b[1;1H' + bg + ' '.repeat(98) + '\x1b[?2026l';
+  await write(term, frame);
+  const cleared = overlay.compose(term, frame, false);
+  assert.ok(cleared.includes('\x1b[1;6H\x1b[92X'));
+  assert.ok(!cleared.includes('\x1b[134X'));
+  assert.deepEqual(widths, [92, 94]);
+  await write(term, row(1) + ' '.repeat(120));
+  assert.ok(overlay.draw(term).includes('\x1b[134X'));
+  assert.deepEqual(widths, [92, 94, 134]);
+  term.dispose();
+});
