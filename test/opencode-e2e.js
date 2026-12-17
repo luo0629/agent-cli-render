@@ -33,7 +33,11 @@ const answer = [
 // snapshot until the test has verified the live rendering.
 const ready = Promise.withResolvers();
 const live = Promise.withResolvers();
+const title = 'Fixture Session';
 let chatStreams = 0;
+let titleRequests = 0;
+let chunksSent = 0;
+let chatClosedEarly = 0;
 const server = createServer(async (req, res) => {
   if (req.url !== '/v1/chat/completions') return res.writeHead(404).end();
   let body = '';
@@ -41,32 +45,45 @@ const server = createServer(async (req, res) => {
   const { model, stream } = JSON.parse(body);
   // Title generation also includes the user's prompt. It must never wait for the chat UI.
   const chat = model === 'local';
+  if (model === 'title') titleRequests++;
   const base = { id: `chatcmpl-${model}`, created: 1, model };
   if (!stream)
     return res.writeHead(200, { 'Content-Type': 'application/json' }).end(
       JSON.stringify({
         ...base,
         object: 'chat.completion',
-        choices: [
-          { index: 0, message: { role: 'assistant', content: 'Fixture' }, finish_reason: 'stop' },
-        ],
+        choices: [{ index: 0, message: { role: 'assistant', content: title }, finish_reason: 'stop' }],
       }),
     );
+  const closed = Promise.withResolvers();
+  let isClosed = false;
+  res.once('close', () => {
+    isClosed = true;
+    if (chat && !res.writableFinished) chatClosedEarly++;
+    closed.resolve();
+  });
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+  res.flushHeaders();
   if (chat) {
     chatStreams++;
-    await ready.promise;
+    await Promise.race([ready.promise, closed.promise]);
+    if (isClosed || res.destroyed) return;
   }
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
   const send = (delta, finish_reason = null) =>
     res.write(
       `data: ${JSON.stringify({ ...base, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason }] })}\n\n`,
     );
   send({ role: 'assistant' });
-  for (const content of chat ? answer : ['Fixture']) {
+  for (const content of chat ? answer : [title]) {
     send({ content });
+    if (chat) chunksSent++;
     await delay(100);
+    if (isClosed || res.destroyed) return;
   }
-  if (chat) await live.promise;
+  if (chat) {
+    await Promise.race([live.promise, closed.promise]);
+    if (isClosed || res.destroyed) return;
+  }
   send({}, 'stop');
   res.end('data: [DONE]\n\n');
 });
@@ -148,13 +165,11 @@ async function run(session) {
     )
       .filter(Boolean)
       .join('\n');
-  async function waitFor(text) {
+  async function waitFor(text, matches = () => screen().includes(text)) {
     const deadline = Date.now() + 60000;
-    while (!screen().includes(text) && !exited && Date.now() < deadline) await delay(100);
-    assert.ok(
-      screen().includes(text),
-      `Missing ${text} (${mode}, chat streams: ${chatStreams}):\n${screen()}`,
-    );
+    while (!matches() && !exited && Date.now() < deadline) await delay(100);
+    const stats = { chatStreams, titleRequests, chunksSent, chatClosedEarly };
+    assert.ok(matches(), `Missing ${text} (${mode}, ${JSON.stringify(stats)}):\n${screen()}`);
   }
   try {
     if (!session) {
@@ -163,8 +178,18 @@ async function run(session) {
       child.write('Local fixture');
       await delay(150);
       child.write('\r');
-      await waitFor('Context');
-      await waitFor('Local fixture');
+      await waitFor('active chat session', () => {
+        const chat = screen(0, 98);
+        return (
+          chatStreams >= 1 &&
+          screen(98).includes('Context') &&
+          chat.includes('Local fixture') &&
+          chat.includes('▣') &&
+          screen().includes('esc interrupt')
+        );
+      });
+      // Let the initial session snapshot settle before sending live deltas.
+      await delay(500);
       ready.resolve();
     }
     await waitFor('END-FIXTURE');
