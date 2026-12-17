@@ -132,8 +132,6 @@ Agent CLI Render is an unofficial cross-platform local display adapter. It proce
 
 ## Download History
 
-<p align="center"><sub>Includes npm downloads before and after the project rename. Updated daily. GitHub Release downloads are counted separately.</sub></p>
-
 <p align="center">
   <a href="https://github.com/luo0629/agent-cli-render/blob/charts/daily.json">
     <picture>

@@ -134,8 +134,6 @@ Agent CLI Render 是一个非官方的跨平台本地显示适配器。它仅在
 
 ## 下载趋势
 
-<p align="center"><sub>统计项目更名前后的 npm 下载量，每日更新。GitHub Release 下载量单独计算。</sub></p>
-
 <p align="center">
   <a href="https://github.com/luo0629/agent-cli-render/blob/charts/daily.json">
     <picture>
