@@ -7,6 +7,14 @@
 
 <p align="center">Read Mermaid diagrams, aligned tables, and callouts right in Codex CLI and Claude Code without switching windows.</p>
 
+<p align="center">
+  <a href="https://www.npmjs.com/package/agent-cli-render"><img src="https://img.shields.io/npm/v/agent-cli-render?color=cb3837&amp;logo=npm&amp;logoColor=white" alt="npm version"></a>
+  <a href="#download-history"><img src="https://raw.githubusercontent.com/luo0629/agent-cli-render/charts/downloads-badge.svg" alt="Cumulative project npm downloads"></a>
+  <a href="https://github.com/luo0629/agent-cli-render/releases"><img src="https://img.shields.io/github/downloads/luo0629/agent-cli-render/total?label=release%20downloads&amp;logo=github&amp;color=087e77" alt="GitHub Release downloads"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D22.12-339933?logo=node.js&amp;logoColor=white" alt="Node.js ≥ 22.12"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+</p>
+
 <p align="center"><strong>Windows · Linux · macOS</strong> &nbsp;|&nbsp; x64 · ARM64</p>
 
 <p align="center">
@@ -115,6 +123,19 @@ Agent CLI Render is an unofficial cross-platform local display adapter. It proce
 
 <p align="center">
   <img src="docs/pipeline.svg" width="840" alt="">
+</p>
+
+## Download History
+
+<p align="center"><sub>Includes npm downloads before and after the project rename. Updated daily. GitHub Release downloads are counted separately.</sub></p>
+
+<p align="center">
+  <a href="https://github.com/luo0629/agent-cli-render/blob/charts/daily.json">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/luo0629/agent-cli-render/charts/downloads-dark.svg">
+      <img src="https://raw.githubusercontent.com/luo0629/agent-cli-render/charts/downloads-light.svg" width="100%" alt="Cumulative npm downloads for Agent CLI Render, including prior releases">
+    </picture>
+  </a>
 </p>
 
 ## Community & Acknowledgments

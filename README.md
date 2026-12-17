@@ -7,6 +7,14 @@
 
 <p align="center">在 Codex CLI 和 Claude Code 的回复里直接看 Mermaid 图、对齐表格与提示块，无需切换窗口。</p>
 
+<p align="center">
+  <a href="https://www.npmjs.com/package/agent-cli-render"><img src="https://img.shields.io/npm/v/agent-cli-render?color=cb3837&amp;logo=npm&amp;logoColor=white" alt="npm version"></a>
+  <a href="#下载趋势"><img src="https://raw.githubusercontent.com/luo0629/agent-cli-render/charts/downloads-badge.svg" alt="Cumulative project npm downloads"></a>
+  <a href="https://github.com/luo0629/agent-cli-render/releases"><img src="https://img.shields.io/github/downloads/luo0629/agent-cli-render/total?label=release%20downloads&amp;logo=github&amp;color=087e77" alt="GitHub Release downloads"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D22.12-339933?logo=node.js&amp;logoColor=white" alt="Node.js ≥ 22.12"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+</p>
+
 <p align="center"><strong>Windows · Linux · macOS</strong> &nbsp;|&nbsp; x64 · ARM64</p>
 
 <p align="center">
@@ -117,6 +125,19 @@ Agent CLI Render 是一个非官方的跨平台本地显示适配器。它仅在
 
 <p align="center">
   <img src="docs/pipeline.svg" width="840" alt="">
+</p>
+
+## 下载趋势
+
+<p align="center"><sub>统计项目更名前后的 npm 下载量，每日更新。GitHub Release 下载量单独计算。</sub></p>
+
+<p align="center">
+  <a href="https://github.com/luo0629/agent-cli-render/blob/charts/daily.json">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/luo0629/agent-cli-render/charts/downloads-dark.svg">
+      <img src="https://raw.githubusercontent.com/luo0629/agent-cli-render/charts/downloads-light.svg" width="100%" alt="Agent CLI Render 项目累计 npm 下载量（含历史版本）">
+    </picture>
+  </a>
 </p>
 
 ## 社区与致谢
