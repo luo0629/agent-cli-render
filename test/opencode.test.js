@@ -24,7 +24,7 @@ import { defaults } from '../src/config.js';
 import { manageProfile } from '../src/profile.js';
 
 function temp(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'render-opencode-'));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'render-opencode-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
