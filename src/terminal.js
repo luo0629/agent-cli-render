@@ -122,7 +122,9 @@ export class Overlay {
     }
     // Clear vacated image rows BEFORE applying the text diff, never after.
     const prefix = erase ? '\x1b7' + erase + '\x1b8' : '';
-    return begin + prefix + frame.slice(begin.length, -end.length) + layer + end;
+    // A multi-screen update may already have sent its opening delimiter.
+    const opening = frame.startsWith(begin) ? begin : '';
+    return opening + prefix + frame.slice(opening.length, -end.length) + layer + end;
   }
   constructor(pictures) {
     this.pictures = pictures;
@@ -203,7 +205,11 @@ export class Overlay {
 // ConPTY can send multiple screens in one write. Commit each completed image
 // before the next line scrolls its top into terminal history. A parser callback
 // serializes the original bytes and their overlay in exactly the same order.
-export function frameParts(data, pictures, rows, tail = '') {
+export function frameParts(data, pictures, rows, tail = '', alternate = false) {
+  // Normal-screen updates can append more than a viewport in a single synchronized
+  // frame. Paint at completed images inside the original begin/end pair. Alternate
+  // screens are differential redraws: only their final positions are safe to paint.
+  if (data.startsWith(begin) && (alternate || data.includes('\x1b[?1049'))) return [data];
   const parts = [];
   let start = 0;
   for (const match of (tail + data).matchAll(/~([\da-f]{10})\.(\d{2})~[^\n~]*\n/g)) {
@@ -321,8 +327,9 @@ export function startTerminal(exe, args, env, pictures) {
   function enqueue(data) {
     if (ended || !data) return;
     const synchronized = data.startsWith(begin) && data.endsWith(end);
-    const parts =
-      pictures.byId.size && !synchronized ? frameParts(data, pictures, term.rows, tail) : [data];
+    const parts = pictures.byId.size
+      ? frameParts(data, pictures, term.rows, tail, term.buffer.active.type === 'alternate')
+      : [data];
     tail = (tail + data).slice(-100).split('\n').at(-1);
     for (const part of parts) {
       pending++;
@@ -348,7 +355,7 @@ export function startTerminal(exe, args, env, pictures) {
           pictures.byId.has(id) ? ' '.repeat(text.length) : text,
         );
         const painted = pictures.headings?.paint(display) ?? display;
-        if (pictures.byId.size && part.startsWith(begin) && part.endsWith(end)) {
+        if (pictures.byId.size && synchronized && part.endsWith(end)) {
           const composed = overlay.compose(term, painted, dirty);
           writeFrame(output, composed);
           if (composed.includes('\x1bP0;1;q')) settle();
@@ -356,7 +363,7 @@ export function startTerminal(exe, args, env, pictures) {
         } else {
           writeFrame(output, painted + layer);
           if (layer) settle();
-          schedule();
+          if (!synchronized) schedule();
         }
       });
     }
