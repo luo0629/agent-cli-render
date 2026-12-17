@@ -29,15 +29,19 @@ const answer = [
   '> local fixture\n\n',
   'END-FIXTURE\n\nAll done.',
 ];
-// Hold back the final snapshot until the live deltas have reached the screen.
+// Send deltas only after the TUI has loaded the new session, and hold the final
+// snapshot until the test has verified the live rendering.
+const ready = Promise.withResolvers();
 const live = Promise.withResolvers();
+let chatStreams = 0;
 const server = createServer(async (req, res) => {
   if (req.url !== '/v1/chat/completions') return res.writeHead(404).end();
   let body = '';
   for await (const chunk of req.setEncoding('utf8')) body += chunk;
-  const { messages, stream } = JSON.parse(body);
-  const chat = messages.at(-1).content === 'Local fixture';
-  const base = { id: 'chatcmpl-local', created: 1, model: 'local' };
+  const { model, stream } = JSON.parse(body);
+  // Title generation also includes the user's prompt. It must never wait for the chat UI.
+  const chat = model === 'local';
+  const base = { id: `chatcmpl-${model}`, created: 1, model };
   if (!stream)
     return res.writeHead(200, { 'Content-Type': 'application/json' }).end(
       JSON.stringify({
@@ -48,6 +52,10 @@ const server = createServer(async (req, res) => {
         ],
       }),
     );
+  if (chat) {
+    chatStreams++;
+    await ready.promise;
+  }
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
   const send = (delta, finish_reason = null) =>
     res.write(
@@ -97,13 +105,13 @@ writeFileSync(
   JSON.stringify({
     enabled_providers: ['fixture'],
     model: 'fixture/local',
-    small_model: 'fixture/local',
+    small_model: 'fixture/title',
     provider: {
       fixture: {
         npm: '@ai-sdk/openai-compatible',
         name: 'Fixture',
         options: { baseURL: `http://127.0.0.1:${server.address().port}/v1`, apiKey: 'local-only' },
-        models: { local: { name: 'Local test' } },
+        models: { local: { name: 'Local test' }, title: { name: 'Title' } },
       },
     },
   }),
@@ -143,7 +151,10 @@ async function run(session) {
   async function waitFor(text) {
     const deadline = Date.now() + 60000;
     while (!screen().includes(text) && !exited && Date.now() < deadline) await delay(100);
-    assert.ok(screen().includes(text), `Missing ${text}:\n${screen()}`);
+    assert.ok(
+      screen().includes(text),
+      `Missing ${text} (${mode}, chat streams: ${chatStreams}):\n${screen()}`,
+    );
   }
   try {
     if (!session) {
@@ -152,6 +163,9 @@ async function run(session) {
       child.write('Local fixture');
       await delay(150);
       child.write('\r');
+      await waitFor('Context');
+      await waitFor('Local fixture');
+      ready.resolve();
     }
     await waitFor('END-FIXTURE');
     await delay(500);
@@ -162,6 +176,7 @@ async function run(session) {
       verify();
     }
   } finally {
+    ready.resolve();
     live.resolve();
     if (!exited) {
       child.write('\x04');
@@ -189,6 +204,7 @@ async function run(session) {
 
 try {
   await run();
+  assert.equal(chatStreams, 1, 'Only the main reply should stream the fixture');
   const query = (...args) =>
     JSON.parse(
       execFileSync(exe, args, {
