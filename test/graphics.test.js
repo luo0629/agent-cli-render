@@ -290,6 +290,25 @@ test('synchronized scrolling survives packet breaks inside control sequences and
   }
 });
 
+test('a synchronized burst paints before scrolling without reopening the update', async () => {
+  const term = new xterm.Terminal({ cols: 80, rows: 6, allowProposedApi: true });
+  const id = '0123abcdef';
+  const p = { byId: new Map([[id, { id, rows: 2 }]]), band: () => 'pixels' };
+  const overlay = new Overlay(p);
+  const first = `\x1b[?2026h~${id}.00~\r\n~${id}.01~\r\n`;
+  const rest = 'next line\r\n'.repeat(term.rows) + 'prompt\x1b[?2026l';
+  const frame = first + rest;
+  assert.deepEqual(frameParts(frame, p, term.rows), [first, rest]);
+  assert.deepEqual(frameParts(frame, p, term.rows, '', true), [frame]);
+  const switched = frame.replace('2026h', '2026h\x1b[?1049h');
+  assert.deepEqual(frameParts(switched, p, term.rows), [switched]);
+  await write(term, first);
+  assert.match(overlay.draw(term), /pixels/);
+  await write(term, rest);
+  assert.equal(overlay.compose(term, rest, false), rest);
+  term.dispose();
+});
+
 test('one-digit slot updates repaint inside the frame; retiring a picture restores shared characters', async () => {
   const options = { cols: 80, rows: 10, allowProposedApi: true };
   const mirror = new xterm.Terminal(options),

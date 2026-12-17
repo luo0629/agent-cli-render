@@ -13,6 +13,7 @@ const home = fs.mkdtempSync(path.join(work, 'native-'));
 const cwd = path.join(home, 'project');
 fs.mkdirSync(cwd);
 let text = fs.readFileSync(path.join(root, 'examples/demo.md'), 'utf8') + '\n\nEND-DEMO';
+let chunkSize = 7;
 const mock = http.createServer((req, res) => {
   req.resume();
   if (!req.url.endsWith('/responses')) return res.writeHead(404).end();
@@ -53,7 +54,7 @@ const mock = http.createServer((req, res) => {
   let i = 0;
   const timer = setInterval(() => {
     if (i < text.length) {
-      send('response.output_text.delta', { ...ref, delta: text.slice(i, (i += 7)) });
+      send('response.output_text.delta', { ...ref, delta: text.slice(i, (i += chunkSize)) });
       return;
     }
     clearInterval(timer);
@@ -106,7 +107,7 @@ enabled = false
   const screenTest = (label, program, args) =>
     new Promise((resolve, reject) => {
       const wheel = label === 'sixel-wheel';
-      const rows = wheel || label === 'sixel' ? 34 : 145,
+      const rows = wheel || label === 'sixel' || label === 'sixel-burst' ? 34 : 145,
         cols = wheel ? 120 : 88;
       const term = new Terminal({ rows, cols, allowProposedApi: true, scrollback: 300 });
       const graphics = label.startsWith('sixel') || label === 'kitty';
@@ -321,8 +322,11 @@ enabled = false
       env.TERM = 'dumb'; // Inherited by Windows Terminal when launched from a noninteractive host.
     }
     fs.writeFileSync(env.AGENT_CLI_RENDER_CONFIG, JSON.stringify({ graphics: 'auto' }));
-    for (const label of ['sixel', 'sixel-resume']) {
-      const args = label === 'sixel' ? ['please display fixture'] : ['resume', '--last'];
+    for (const label of ['sixel', 'sixel-burst', 'sixel-resume']) {
+      // One delta can put all four diagrams into one synchronized update spanning
+      // multiple screens. Earlier images must be painted before they scroll off.
+      chunkSize = label === 'sixel-burst' ? text.length : 7;
+      const args = label === 'sixel-resume' ? ['resume', '--last'] : ['please display fixture'];
       const inline = await screenTest(label, process.execPath, [cli, '--no-alt-screen', ...args]);
       const vt = fs.readFileSync(path.join(home, label + '.vt'), 'utf8');
       const images = [...vt.matchAll(/\x1bP0;1;q([\s\S]*?)\x1b\\/g)];
@@ -339,7 +343,7 @@ enabled = false
         if (image.height > 100) sizes.add(image.width);
       }
       console.log(label, 'Sixel frames', images.length, 'widths', [...sizes]);
-      assert.ok(sizes.size >= 4);
+      assert.ok(sizes.size >= 4, `${label}: expected four diagram widths, got ${[...sizes]}`);
       if (label === 'sixel-resume') assert.ok(sizes.has(610));
     }
     console.log(
