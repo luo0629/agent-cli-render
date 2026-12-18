@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { defaults } from '../src/config.js';
 import { MarkdownStream, render } from '../src/stream.js';
 import { Pictures, wtCell } from '../src/graphics.js';
@@ -78,11 +79,11 @@ const displays = [
     ['     -b ± √(b² - 4ac)', 'x = ──────────────────', '            2a'],
   ],
   [String.raw`\begin{pmatrix}1&2\\3&4\end{pmatrix}`, '[[1, 2], [3, 4]]'],
-  [String.raw`\begin{aligned}a&=b+c\\d&=e\end{aligned}`, 'a = b + c; d = e'],
+  [String.raw`\begin{aligned}a&=b+c\\d&=e\end{aligned}`, 'a = b + c; d = e', ['a = b + c', 'd = e']],
   [
     String.raw`\int_0^\infty e^{-x^2}\,dx=\frac{\sqrt{\pi}}{2}`,
-    '∫(0…∞) e^(-x²) dx = √(π) / 2',
-    ['∞               √(π)', '∫ e^(-x²) dx = ──────', '0                2'],
+    '∫(0…∞) exp(-x²) dx = √π / 2',
+    ['∞                √π', '∫ exp(-x²) dx = ────', '0                2'],
   ],
 ];
 test('display equations use offline glyph paths on transparent backgrounds, independent of Mermaid', () => {
@@ -124,6 +125,52 @@ test('display equations use offline glyph paths on transparent backgrounds, inde
   }
 });
 
+const gaussian = readFileSync(new URL('./fixtures/gaussian.md', import.meta.url), 'utf8').trim();
+test('Orca equations render borderless with actual powers, radicals and all three aligned rows', () => {
+  for (const protocol of ['kitty', 'sixel']) {
+    const p = new Pictures(
+      { width: 8, height: 16 },
+      { columns: 88, rows: 32 },
+      {
+        protocol,
+        foreground: '#222222',
+        background: '#ffffff',
+      },
+    );
+    const cfg = { ...defaults, picture: p.picture };
+    const output = render(gaussian, cfg);
+    assert.equal(p.byId.size, 2);
+    assert.doesNotMatch(output, /\\boxed|\\begin|exp\(|∫/);
+    check(gaussian, output, cfg);
+    const [first, second] = [...p.byId.values()];
+    for (const item of [first, second]) {
+      assert.doesNotMatch(item.v.svg, /menclose|merror|<text/);
+      assert.match(item.v.svg, /data-mml-node="msup"/);
+      assert.match(item.v.svg, /data-mml-node="msqrt"/);
+      assert.ok(p.band(item, 80, 0, item.rows).length > 100);
+    }
+    assert.equal(second.v.svg.match(/data-mml-node="mtr"/g)?.length, 3);
+    assert.match(second.v.svg, /data-mml-node="mfrac"/);
+    const bare = formula(first.src).tex;
+    p.picture(bare, 80, 'math');
+    assert.equal(first.v.svg, p.bySource.get('math\0' + bare).v.svg);
+    const text = render(gaussian, { ...cfg, graphics: 'off', plainBlocks: true });
+    assert.match(text, /∫  exp\(-x²\) dx = √π/);
+    assert.doesNotMatch(text, /\\|【|】/);
+    assert.match(text, /H₂ₙ/);
+    assert.match(text, /k=0/);
+    assert.ok(compactRows({ ...second, rows: 3 }, 80).length <= 3);
+  }
+});
+
+test('unwrap only whole equations and preserve legitimate TeX grouping', () => {
+  for (const src of [String.raw`\boxed{a}+\boxed{b}`, String.raw`x=\boxed{a+b}`])
+    assert.equal(formula(src).tex, src);
+  assert.equal(formula(String.raw`\displaystyle \boxed {a^{2}}`).tex, 'a^{2}');
+  assert.equal(formula(String.raw`\frac12`).text, '1 / 2');
+  assert.equal(formula(String.raw`\int\limits_0^1 x\,\mathrm d x=\sqrt\pi`).text, '∫(0…1) x dx = √π');
+});
+
 test('invalid syntax never reaches typesetting, and too narrow displays retain full source', () => {
   for (const src of [
     String.raw`\begin{matrix}1&2\\3\end{matrix}`,
@@ -131,6 +178,13 @@ test('invalid syntax never reaches typesetting, and too narrow displays retain f
     String.raw`\begin{matrix}1&\require{html}\end{matrix}`,
     String.raw`\boxed{\href{foo}{x}}`,
     String.raw`\frac{1}{2}\def\x{1}`,
+    String.raw`\boxed{\begin{aligned}&x\\[999pt]&y\end{aligned}}`,
+    String.raw`\begin{aligned}&x\\[\input{abc}]&y\end{aligned}`,
+    String.raw`\begin{aligned}&x\\[6pt]&\mathrm{\href{x}{y}}\end{aligned}`,
+    String.raw`\frac1\input{a}`,
+    String.raw`\left\require{html}\right)`,
+    String.raw`\left(x^2+1`,
+    String.raw`\begin{aligned}` + 'x'.repeat(2048) + String.raw`\end{aligned}`,
     String.raw`\frac{1}{2}`.repeat(60),
   ]) {
     assert.equal(formula(src), undefined);

@@ -457,6 +457,9 @@ END-DEMO`;
     assert.match(hybrid, /input-alive/);
     assert.doesNotMatch(hybrid, /~[a-f0-9]{10}\.\d{2}~|\\boxed|\\displaystyle|∑/);
     console.log('PASS hybrid: inline text and typeset sum through Sixel');
+    const originalMath = text;
+    const gaussian = fs.readFileSync(path.join(root, 'test/fixtures/gaussian.md'), 'utf8');
+    text = text.replace('END-DEMO', gaussian + '\nEND-DEMO');
     const light = await screenTest('kitty-orca', process.execPath, [
       cli,
       '--as-codex',
@@ -465,15 +468,19 @@ END-DEMO`;
     ]);
     assert.match(light, /E = mc²/);
     assert.match(light, /input-alive/);
-    assert.doesNotMatch(light, /~[a-f0-9]{10}\.\d{2}~|\\boxed|\\displaystyle|∑/);
+    assert.doesNotMatch(light, /~[a-f0-9]{10}\.\d{2}~|\\boxed|\\displaystyle|\\begin|\\frac|∑|∫/);
     const mathVT = fs.readFileSync(path.join(home, 'kitty-orca.vt'), 'utf8');
-    // A streamed response may paint a single 16px strip before the full equation.
-    const frames = [...mathVT.matchAll(/\x1b_Ga=T,t=d,f=32,o=z,s=\d+,v=(\d+),C=1,/g)];
+    const frames = [...mathVT.matchAll(/\x1b_Ga=T,t=d,f=32,o=z,s=(\d+),v=(\d+),C=1,/g)];
+    // Partial repaints can repeat a width, but the three equations have distinct widths.
+    assert.ok(new Set(frames.map((m) => m[1])).size >= 3, 'Expected three Kitty equations');
     assert.ok(
-      frames.some((m) => Number(m[1]) > 16),
-      'Expected a multi-row Kitty formula',
+      frames.some((m) => Number(m[2]) > 96),
+      'Missing aligned integral',
     );
-    console.log('PASS Orca flags: inline text and typeset sum with automatic Kitty 8x16');
+    console.log(
+      'PASS Orca flags: sum, Gaussian integral and aligned transform with automatic Kitty 8x16',
+    );
+    text = originalMath;
     fs.writeFileSync(env.AGENT_CLI_RENDER_CONFIG, JSON.stringify({ graphics: 'off' }));
     for (const [label, flags] of [
       ['private-bridge', launch],

@@ -173,7 +173,8 @@ test('boxed display math survives arbitrary stream boundaries, with and without 
       assert.equal(streamMatch(input, { ...cfg, math: false }), input);
     }
     const [item] = pictures.byId.values();
-    assert.match(item.v.svg, /<rect/);
+    assert.doesNotMatch(item.v.svg, /data-mml-node="menclose"/);
+    assert.match(item.v.svg, /data-mml-node="mfrac"/);
     assert.ok(pictures.band(item, 80, 0, item.rows).length > 100);
   }
   for (const src of [

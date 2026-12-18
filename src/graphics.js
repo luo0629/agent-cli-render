@@ -19,7 +19,7 @@ function mathVector(source, theme) {
   const parsed = formula(source);
   if (!parsed?.complex) return;
   try {
-    return require('./math-svg.cjs')(source, theme, parsed.text);
+    return require('./math-svg.cjs')(parsed.tex, theme, parsed.text);
   } catch {
     return;
   }

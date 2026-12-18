@@ -66,7 +66,7 @@ export function compactRows(item, cols) {
   if (cols < 2 || !src) return [];
   if (item.v?.ink && item.rows >= 3) {
     const rows = formula(src, cols)?.rows;
-    if (rows) return rows;
+    if (rows && rows.length <= item.rows) return rows;
   }
   const body = !item.v?.ink && cols >= 16 && diagram(src, cols, { ...defaults, mermaid: 'compact' }, '');
   const lines = body && /^```text\n([\s\S]*)\n```$/.exec(body)?.[1].split('\n');
