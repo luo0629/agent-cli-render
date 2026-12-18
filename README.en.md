@@ -38,28 +38,25 @@
 
 You need Node.js ≥ 22.12 and one of Codex CLI, Claude Code (≥ 2.1.152), or OpenCode (with `serve` and `attach`).
 
-**1. Install and open the selector.**
+**1. Install or update**
 
 ```sh
-npm install -g agent-cli-render
-agent-render
+npm install -g agent-cli-render@latest
 ```
 
-**2. Choose your CLIs.**
+Already set up? Restart your CLI after updating. You don't need to repeat setup.
+
+**2. First time only: open setup and choose your CLIs**
+
+```sh
+agent-render
+```
 
 <p align="center"><img src="docs/setup-en.png" width="760" alt="agent-render interactive CLI setup screen"></p>
 
 Reopen your terminal and run `codex`, `claude`, or `opencode` directly. Try asking: **Draw a user login flowchart in Mermaid.**
 
 If you only see text, exit the session and run `agent-render graphics-test` to check whether your terminal can display images.
-
-### Update to the latest version
-
-```sh
-npm install -g agent-cli-render@latest
-```
-
-Restart any running CLI sessions. You don't need to repeat setup.
 
 ### Run once, restore, or uninstall
 

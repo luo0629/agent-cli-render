@@ -38,28 +38,25 @@
 
 需要 Node.js ≥ 22.12，以及 Codex CLI、Claude Code（≥ 2.1.152）或 OpenCode（支持 `serve` 和 `attach`）。
 
-**1. 安装并打开选择界面。**
+**1. 安装或更新**
 
 ```sh
-npm install -g agent-cli-render
-agent-render
+npm install -g agent-cli-render@latest
 ```
 
-**2. 选择要接入的 CLI。**
+已接入的用户更新后重启 CLI 即可，无需重复配置。
+
+**2. 首次使用：打开配置界面，选择要接入的 CLI**
+
+```sh
+agent-render
+```
 
 <p align="center"><img src="docs/setup-zh.png" width="760" alt="agent-render 交互式接入选择界面"></p>
 
 重新打开终端，直接运行 `codex`、`claude` 或 `opencode`，试着问：**用 Mermaid 画一个用户登录流程图。**
 
 如果只看到文字，退出会话后运行 `agent-render graphics-test`，检查终端能否显示图片。
-
-### 更新到最新版
-
-```sh
-npm install -g agent-cli-render@latest
-```
-
-更新后重启正在使用的 CLI 即可，无需重新接入。
 
 ### 临时启动、恢复与卸载
 
