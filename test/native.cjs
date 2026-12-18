@@ -110,16 +110,24 @@ enabled = false
       const rows = wheel || label === 'sixel' || label === 'sixel-burst' ? 34 : 145,
         cols = wheel ? 120 : 88;
       const term = new Terminal({ rows, cols, allowProposedApi: true, scrollback: 300 });
-      const graphics = label.startsWith('sixel') || label === 'kitty';
+      const orca = label === 'kitty-orca';
+      const kitty = label.startsWith('kitty');
+      const graphics = label.startsWith('sixel') || kitty;
+      const childEnv = { ...env };
+      if (orca) {
+        childEnv.TERM = 'xterm-256color';
+        for (const key of ['WT_SESSION', 'WT_PROFILE_ID', 'TERM_PROGRAM', 'STY', 'TMUX'])
+          delete childEnv[key];
+      }
       if (graphics) {
         term.parser.registerCsiHandler({ final: 'c' }, () => {
-          child.write('\x1b[?65;1;4;6;22c');
+          child.write(orca ? '\x1b[?62;1;6;22c' : '\x1b[?65;1;4;6;22c');
           return true;
         });
       }
       const child = pty.spawn(program, args, {
         cwd,
-        env,
+        env: childEnv,
         cols,
         rows,
         ...(windows ? { useConptyDll: graphics } : {}),
@@ -128,9 +136,19 @@ enabled = false
         stage = 0;
       let finished = false;
       let linger;
+      let answered = false;
       child.onData((data) => {
         if (graphics) vt += data;
-        if (graphics && data.includes('\x1b[16t')) child.write('\x1b[6;20;10t');
+        if (orca && !answered && vt.includes('\x1b[16t')) {
+          const id = /\x1b_Gi=(\d+),a=q/.exec(vt)?.[1];
+          if (id) {
+            answered = true;
+            child.write(
+              '\x1b]10;rgb:2222/2222/2222\x1b\\\x1b]11;rgb:ffff/ffff/ffff\x1b\\' +
+                `\x1b_Gi=${id};OK\x1b\\\x1b[6;16;8t`,
+            );
+          }
+        } else if (!orca && graphics && data.includes('\x1b[16t')) child.write('\x1b[6;20;10t');
         term.write(data);
       });
       term.onData((d) => child.write(d));
@@ -164,7 +182,7 @@ enabled = false
           if (!s.includes('END-DEMO') || (!stage && !s.includes('for shortcuts'))) return;
           if (label === 'local-screen' && !s.includes('∑')) return;
           if (!graphics) return finish(false);
-          if (!vt.includes(label === 'kitty' ? '\x1b_Ga=T' : '\x1bP0;1;q')) return;
+          if (!vt.includes(kitty ? '\x1b_Ga=T' : '\x1bP0;1;q')) return;
           if (stage === 0) {
             stage = 1;
             child.write('input-alive');
@@ -228,7 +246,9 @@ enabled = false
     const exe = run(['--check']).split(/\r?\n/)[0];
     assert.match(run(['--check', '-s', 'workspace-write']), /Interactive route: enhanced \(terminal\)/);
     const launch = ['--dangerously-bypass-approvals-and-sandbox', '--no-daemon'];
+    const orca = ['-c', 'disable_paste_burst=true', '--dangerously-bypass-approvals-and-sandbox'];
     assert.match(run(['--check', 'codex', ...launch]), /Interactive route: enhanced \(bridge\)/);
+    assert.match(run(['--check', 'codex', ...orca]), /Interactive route: enhanced \(bridge\)/);
     assert.match(run(['--check', '-m', 'gpt-5', 'resume', '--last']), /Interactive route: enhanced/);
     const baseline = await screenTest('original', exe, [
       '--no-daemon',
@@ -437,6 +457,23 @@ END-DEMO`;
     assert.match(hybrid, /input-alive/);
     assert.doesNotMatch(hybrid, /~[a-f0-9]{10}\.\d{2}~|\\boxed|\\displaystyle|∑/);
     console.log('PASS hybrid: inline text and typeset sum through Sixel');
+    const light = await screenTest('kitty-orca', process.execPath, [
+      cli,
+      '--as-codex',
+      ...orca,
+      'please display fixture',
+    ]);
+    assert.match(light, /E = mc²/);
+    assert.match(light, /input-alive/);
+    assert.doesNotMatch(light, /~[a-f0-9]{10}\.\d{2}~|\\boxed|\\displaystyle|∑/);
+    const mathVT = fs.readFileSync(path.join(home, 'kitty-orca.vt'), 'utf8');
+    // A streamed response may paint a single 16px strip before the full equation.
+    const frames = [...mathVT.matchAll(/\x1b_Ga=T,t=d,f=32,o=z,s=\d+,v=(\d+),C=1,/g)];
+    assert.ok(
+      frames.some((m) => Number(m[1]) > 16),
+      'Expected a multi-row Kitty formula',
+    );
+    console.log('PASS Orca flags: inline text and typeset sum with automatic Kitty 8x16');
     fs.writeFileSync(env.AGENT_CLI_RENDER_CONFIG, JSON.stringify({ graphics: 'off' }));
     for (const [label, flags] of [
       ['private-bridge', launch],
@@ -448,7 +485,7 @@ END-DEMO`;
         ...flags,
         'please display fixture',
       ]);
-      assert.match(result, /∑ₖ₌₁ⁿ k²/);
+      assert.match(result, /n +n\(n \+ 1\)\(2n \+ 1\) *\n +∑ +k² = ─{18} *\n +k=1 +6/);
       assert.match(result, label === 'local-screen' ? /E ?= ?mc²/ : /E = mc²/);
       assert.doesNotMatch(result, /\\boxed|\\displaystyle/);
       console.log(`PASS ${label}: boxed formula in text mode`);

@@ -151,7 +151,7 @@ server.listen(0, '127.0.0.1', () => {
       assert.match(last, /│\s*测试\s*│\s*42/);
       assert.match(last, /提示 · NOTE/);
       assert.match(last, /Energy: E = mc² and x₁/);
-      if (mode === 'off') assert.match(last, /\(a \+ b\) \/ 2/);
+      if (mode === 'off') assert.match(last, /a \+ b[^\n]*\n[^\n]*─{7}[^\n]*\n[^\n]*2/);
       else assert.doesNotMatch(last, /\\frac|\(a \+ b\) \/ 2/);
       assert.doesNotMatch(last, /```|flowchart LR|~[\da-f]{10}\.\d\d~|\| --- \|/);
       if (mode === 'off') assert.match(last, /│\s*Queue\s*│[\s\S]*↓[\s\S]*│\s*Done\s*│/);

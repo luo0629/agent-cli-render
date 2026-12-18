@@ -51,20 +51,49 @@ test('streaming keeps code, escapes, currencies, and incomplete or unsupported m
   assert.equal(stream.feed('', true), '\\(');
 });
 
+test('linear math separates paired bounds without changing ordinary scripts', () => {
+  check(
+    String.raw`$\sum^n_{k=1} k^2$ and $\prod_{i=0}^{n-1} x_i$`,
+    '∑(k = 1…n) k² and ∏(i = 0…n - 1) xᵢ',
+  );
+  check(String.raw`$\sum_k x_k + \sum^n x_1 + \sum x^2$`, '∑ₖ xₖ + ∑ⁿ x₁ + ∑ x²');
+  assert.equal(formula(String.raw`\sum_i_k^n x`), undefined);
+});
+
+test('display text keeps adjacent fractions separate and respects the available cells', () => {
+  const cfg = { ...defaults, plainBlocks: true, graphics: 'off' };
+  check(String.raw`$$\frac{a}{b}\frac{c}{d}$$`, ' a   c\n─── ───\n b   d', cfg);
+  check(String.raw`$$\frac{a}{b}^2$$`, '(a / b)²', cfg);
+  check(String.raw`$$\prod^n_{i=1} x_i$$`, ' n\n ∏  xᵢ\ni=1', cfg);
+  const expr = String.raw`\sum_{k=1}^n k^2`;
+  check(`$$${expr}$$`, '∑(k = 1…n) k²', { ...cfg, mathRows: 1 });
+  assert.equal(formula(expr, 5).rows, undefined);
+  assert.deepEqual(formula(expr, 6).rows, [' n', ' ∑  k²', 'k=1']);
+});
+
 const displays = [
-  [String.raw`x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}`, 'x = (-b ± √(b² - 4ac)) / (2a)'],
+  [
+    String.raw`x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}`,
+    'x = (-b ± √(b² - 4ac)) / (2a)',
+    ['     -b ± √(b² - 4ac)', 'x = ──────────────────', '            2a'],
+  ],
   [String.raw`\begin{pmatrix}1&2\\3&4\end{pmatrix}`, '[[1, 2], [3, 4]]'],
   [String.raw`\begin{aligned}a&=b+c\\d&=e\end{aligned}`, 'a = b + c; d = e'],
-  [String.raw`\int_0^\infty e^{-x^2}\,dx=\frac{\sqrt{\pi}}{2}`, '∫₀^(∞) e^(-x²) dx = √(π) / 2'],
+  [
+    String.raw`\int_0^\infty e^{-x^2}\,dx=\frac{\sqrt{\pi}}{2}`,
+    '∫(0…∞) e^(-x²) dx = √(π) / 2',
+    ['∞               √(π)', '∫ e^(-x²) dx = ──────', '0                2'],
+  ],
 ];
 test('display equations use offline glyph paths on transparent backgrounds, independent of Mermaid', () => {
   for (const protocol of ['kitty', 'sixel']) {
     const p = new Pictures(wtCell, screen, { protocol, foreground: '#abcdef', background: '#071523' });
     const cfg = { ...defaults, mermaid: 'off', picture: p.picture };
-    for (const [src, text] of displays) {
+    for (const [src, text, rows] of displays) {
       const input = `\\[${src}\\]`;
-      check(input, text, { ...cfg, graphics: 'off' });
-      check(input, text, {
+      const fallback = rows ? ['```text', ...rows, '```'].join('\n') : text;
+      check(input, fallback, { ...cfg, graphics: 'off' });
+      check(input, fallback, {
         ...cfg,
         picture() {
           throw Error('unavailable');
@@ -76,7 +105,8 @@ test('display equations use offline glyph paths on transparent backgrounds, inde
       const item = p.bySource.get('math\0' + src);
       assert.match(item.v.svg, /<path /);
       assert.doesNotMatch(item.v.svg, /<text|<image|<use|currentColor/);
-      assert.deepEqual(compactRows(item, 80), [text]);
+      assert.deepEqual(compactRows(item, 80), item.rows >= 3 && rows ? rows : [text]);
+      assert.deepEqual(compactRows({ ...item, rows: 1 }, 80), [text]);
       const { pixels } = p.cache.get(item.id).image;
       assert.equal(pixels[3], 0);
       const alpha = pixels.filter((_, i) => i % 4 === 3);

@@ -99,6 +99,14 @@ const switches = new Set([
 ]);
 const resumeFlags = new Set(['--last', '--all', '--include-non-interactive']);
 const passthrough = { enhanced: false };
+function bridgeConfig(value) {
+  // Orca passes this TUI preference at startup. Keep the override on both
+  // the original UI argv and the private server, like the model settings.
+  return (
+    /^(model|model_reasoning_effort|model_verbosity|personality|web_search)=/.test(value) ||
+    /^[ \t]*disable_paste_burst[ \t]*=[ \t]*(true|false)[ \t]*$/.test(value)
+  );
+}
 export function route(args, extraCommands = []) {
   let command,
     literal = false,
@@ -145,12 +153,7 @@ export function route(args, extraCommands = []) {
       if (!value || (!attached && value.startsWith('-'))) return passthrough;
       // Remote Codex filters local-only config keys; never discard them or
       // silently change the effective sandbox, approvals, provider or profile.
-      if (
-        localValues.has(name) ||
-        (name === '--config' &&
-          !/^(model|model_reasoning_effort|model_verbosity|personality|web_search)=/.test(value))
-      )
-        terminal = true;
+      if (localValues.has(name) || (name === '--config' && !bridgeConfig(value))) terminal = true;
       if (['--enable', '--disable', '--config'].includes(name)) backend.push(name, value);
       continue;
     }

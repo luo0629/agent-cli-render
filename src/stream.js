@@ -1,6 +1,6 @@
 import { formula } from './formula.js';
 import { InlineMath } from './inline-math.js';
-import { width } from './cells.js';
+import { fenced, width } from './cells.js';
 import { table, divider, cells, alertStart, alertBlock } from './markdown.js';
 import { diagram } from './diagrams.js';
 import { defaults, available } from './config.js';
@@ -31,7 +31,7 @@ export class MarkdownStream {
     return (this.block?.raw ?? '') + this.tail + (this.inline?.pending ?? '');
   }
   math(source, w) {
-    const parsed = formula(source);
+    const parsed = formula(source, this.cfg.mathRows < 3 ? 0 : w);
     if (!parsed) return;
     if (parsed.complex && this.cfg.picture && this.cfg.graphics !== 'off') {
       try {
@@ -41,6 +41,7 @@ export class MarkdownStream {
         // A failed rasterization must not discard the readable text.
       }
     }
+    if (parsed.rows) return fenced(parsed.rows);
     if (width(parsed.text) <= w) return parsed.text;
   }
   prose(raw, end = true) {

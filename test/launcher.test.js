@@ -38,6 +38,26 @@ test('Codex private bridge consumes only its own no-daemon switch', () => {
   assert.deepEqual(route(['-m=--no-daemon']).args, ['-m=--no-daemon']);
 });
 
+test('Orca paste handling preserves both UI and server overrides on the graphics bridge', () => {
+  const flag = '--dangerously-bypass-approvals-and-sandbox';
+  const value = 'disable_paste_burst=true';
+  for (const [args, override] of [
+    [['-c', value, flag], value],
+    [['-c' + value], value],
+    [['-c=' + value], value],
+    [['--config=' + value, '--no-daemon'], value],
+    [['--config', 'disable_paste_burst = false'], 'disable_paste_burst = false'],
+  ]) {
+    assert.deepEqual(route(Object.freeze(args)), {
+      enhanced: true,
+      args: args.filter((s) => s !== '--no-daemon'),
+      backend: ['--config', override],
+    });
+  }
+  assert.deepEqual(route(['-c', value, '--', '--no-daemon']).args, ['-c', value, '--', '--no-daemon']);
+  assert.equal(route(['-c', value, 'exec']).enhanced, false);
+});
+
 test('local and future interactive options keep every argument on the terminal path', () => {
   for (const args of [
     ['--remote', 'ws://example.invalid'],
@@ -47,6 +67,10 @@ test('local and future interactive options keep every argument on the terminal p
     ['--full-auto'],
     ['--add-dir', 'x'],
     ['-c', 'sandbox_mode="read-only"'],
+    ['-c', 'disable_paste_burst=true', '-s', 'read-only'],
+    ['-c', 'disable_paste_burst=true', '--config=other=true'],
+    ['--config=disable_paste_burst=trueish'],
+    ['--config=disable_paste_burst.extra=true'],
     ['--profile=dev'],
     ['--no-daemon', '-p', 'dev', 'resume', '--last'],
     ['--cloud', '--env', 'work'],

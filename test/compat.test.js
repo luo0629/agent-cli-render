@@ -151,6 +151,7 @@ test('display math is bounded, stream-safe and never expands macros or rewrites 
 });
 
 const boxed = String.raw`\boxed{\displaystyle \sum_{k=1}^{n} k^2 = \frac{n(n+1)(2n+1)}{6}}`;
+const sumRows = [' n        n(n + 1)(2n + 1)', ' ∑  k² = ──────────────────', 'k=1              6'];
 test('boxed display math survives arbitrary stream boundaries, with and without graphics', () => {
   const inputs = [
     `\\[${boxed}\\]`,
@@ -164,10 +165,11 @@ test('boxed display math survives arbitrary stream boundaries, with and without 
     for (const sample of inputs) {
       const input = 'Formula:\n' + sample + '\nDone.';
       assert.match(streamMatch(input, cfg), /~\w+\.00~/);
-      assert.match(
+      assert.equal(
         streamMatch(input, defaults),
-        /^Formula:\n∑ₖ₌₁ⁿ k² = n\(n \+ 1\)\(2n \+ 1\) \/ 6\r?\nDone\.$/,
+        ['Formula:', '```text', ...sumRows, '```', 'Done.'].join('\n'),
       );
+      assert.equal(streamMatch(sample, { ...defaults, plainBlocks: true }), sumRows.join('\n'));
       assert.equal(streamMatch(input, { ...cfg, math: false }), input);
     }
     const [item] = pictures.byId.values();
@@ -198,7 +200,10 @@ test('Codex screen rendering restores the original before a diff and never paint
   const cursor = [before.cursorX, before.cursorY];
   await write(layer.draw(term));
   assert.equal(row(2), '• Formula: E = mc²');
-  assert.match(row(5), /∑ₖ₌₁ⁿ k²/);
+  assert.deepEqual(
+    [row(4), row(5), row(6)],
+    sumRows.map((line) => '  ' + line),
+  );
   assert.match(row(7), /提示 · NOTE/);
   assert.equal(row(1), original[1]);
   assert.equal(row(9), original[9]);

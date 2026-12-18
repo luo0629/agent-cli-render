@@ -2,6 +2,7 @@ import { imageId, deleteKitty } from './kitty.js';
 import { diagram } from './diagrams.js';
 import { defaults } from './config.js';
 import { wrap, width } from './cells.js';
+import { formula } from './formula.js';
 import pty from 'node-pty';
 import xterm from '@xterm/headless';
 import { EventEmitter } from 'node:events';
@@ -63,6 +64,10 @@ export class SyncFrames {
 export function compactRows(item, cols) {
   const src = item.src?.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ') ?? '';
   if (cols < 2 || !src) return [];
+  if (item.v?.ink && item.rows >= 3) {
+    const rows = formula(src, cols)?.rows;
+    if (rows) return rows;
+  }
   const body = !item.v?.ink && cols >= 16 && diagram(src, cols, { ...defaults, mermaid: 'compact' }, '');
   const lines = body && /^```text\n([\s\S]*)\n```$/.exec(body)?.[1].split('\n');
   if (lines && lines.length <= item.rows && lines.every((s) => width(s) <= cols)) return lines;

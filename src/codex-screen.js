@@ -86,7 +86,9 @@ export function codexScreen(cfg) {
         const lines = rows.slice(i, last + 1);
         const src = lines.join('\n');
         if (src.length > 4096) continue;
-        const result = inline ? new InlineMath().feed(src, true) : render(src, options, () => term.cols);
+        const result = inline
+          ? new InlineMath().feed(src, true)
+          : render(src, { ...options, mathRows: lines.length }, () => term.cols);
         if (result === src) {
           i = last;
           continue;

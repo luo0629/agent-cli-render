@@ -220,7 +220,7 @@ async function run(session) {
     assert.match(chat, /│ 名称 │ 值 +│/);
     assert.match(chat, /提示 · NOTE/);
     assert.match(chat, /Energy: E = mc² and x₁/);
-    if (mode === 'off') assert.match(chat, /\(a \+ b\) \/ 2/);
+    if (mode === 'off') assert.match(chat, /a \+ b[^\n]*\n[^\n]*─{7}[^\n]*\n[^\n]*2/);
     else assert.doesNotMatch(chat, /\\frac|\(a \+ b\) \/ 2/);
     assert.doesNotMatch(chat, /```mermaid|flowchart LR|~[\da-f]{10}\.\d\d~|\| --- \|/);
     assert.match(screen(98), /Context[\s\S]*LSP/);
