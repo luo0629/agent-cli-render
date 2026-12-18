@@ -1,5 +1,5 @@
 import { width } from './cells.js';
-import { formula } from './formula.js';
+import { InlineMath } from './inline-math.js';
 import { alertStart } from './markdown.js';
 import { render } from './stream.js';
 
@@ -53,6 +53,14 @@ export function codexScreen(cfg) {
       for (let i = 0; i < rows.length; i++) {
         const first = rows[i]?.trim();
         if (!first) continue;
+        // Visible examples in ordinary code fences are not assistant prose.
+        const fence = /^(`{3,}|~{3,})/.exec(first)?.[1];
+        if (fence && !/^```(?:math|latex|mermaid)$/.test(first)) {
+          while (++i < rows.length) {
+            if (rows[i]?.trim().startsWith(fence)) break;
+          }
+          continue;
+        }
         let last = i;
         const close =
           first === '\\['
@@ -62,6 +70,7 @@ export function codexScreen(cfg) {
               : /^```(?:math|latex|mermaid)$/.test(first)
                 ? '```'
                 : null;
+        let inline = false;
         if (close) {
           last++;
           while (last - i < 64 && rows[last] != null && rows[last].trim() !== close) last++;
@@ -70,11 +79,14 @@ export function codexScreen(cfg) {
           while (last - i < 64 && rows[last + 1]?.startsWith('>')) last++;
         } else if (first.startsWith('|')) {
           while (last - i < 64 && rows[last + 1]?.startsWith('|')) last++;
-        } else if (!/^(?:\\\[|\$\$)/.test(first)) continue;
+        } else if (!/^(?:\\\[|\$\$)/.test(first)) {
+          if (!cfg.math || !/\$|\\\(/.test(first)) continue;
+          inline = true;
+        }
         const lines = rows.slice(i, last + 1);
         const src = lines.join('\n');
         if (src.length > 4096) continue;
-        const result = render(src, options, () => term.cols);
+        const result = inline ? new InlineMath().feed(src, true) : render(src, options, () => term.cols);
         if (result === src) {
           i = last;
           continue;
@@ -84,14 +96,9 @@ export function codexScreen(cfg) {
         if (alertStart.test(first) || first.startsWith('|')) {
           if (!result.startsWith('╭') || !result.endsWith('╯')) continue;
           replacement = replacement.slice(1, -1);
-        } else if (
-          replacement.length > lines.length &&
-          replacement.length === 3 &&
-          cfg.math &&
-          !first.includes('mermaid')
-        ) {
-          const text = formula(close ? lines.slice(1, -1).join('\n') : first.slice(2, -2))?.text;
-          if (text) replacement = [text];
+        } else if (replacement.length === 1 && lines.length > 2) {
+          // Keep a collapsed display equation on its original content row.
+          replacement.unshift('');
         }
         if (
           replacement.length > lines.length ||

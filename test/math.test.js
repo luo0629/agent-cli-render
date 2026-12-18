@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { defaults } from '../src/config.js';
+import { MarkdownStream, render } from '../src/stream.js';
+import { Pictures, wtCell } from '../src/graphics.js';
+import { compactRows } from '../src/terminal.js';
+import { formula } from '../src/formula.js';
+
+const screen = { columns: 100, rows: 32 };
+function check(input, expected, cfg = defaults) {
+  assert.equal(render(input, cfg), expected);
+  for (const n of [1, 2, 5, 19, 128]) {
+    const stream = new MarkdownStream(cfg);
+    let output = '';
+    for (let i = 0; i < input.length; i += n) output += stream.feed(input.slice(i, i + n));
+    assert.equal(output + stream.feed('', true), expected, `split ${n}: ${input}`);
+  }
+}
+
+test('simple math flows as native text in prose and display blocks without reserving image rows', () => {
+  const p = new Pictures(wtCell, screen);
+  const cfg = { ...defaults, picture: p.picture };
+  const input =
+    '能量 $E=mc^2$，其中 \\(x_1+\\pi\\)。\r\n\r\n$$a^2+b^2=c^2$$\n```math\nx \\to \\infty\n```';
+  check(input, '能量 E = mc²，其中 x₁ + π。\r\n\r\na² + b² = c²\nx → ∞', cfg);
+  check('Also $\\frac{1}{2}$ and $5 + 3$ here.', 'Also 1 / 2 and 5 + 3 here.', cfg);
+  check(input, input, { ...cfg, math: false });
+  assert.equal(p.byId.size, 0);
+});
+
+test('streaming keeps code, escapes, currencies, and incomplete or unsupported math intact', () => {
+  for (const input of [
+    'Total: $5 and $10, or US$3.50. $100$; $PATH and $HOME',
+    'Use `$x^2$` and `` ` \\(x^2\\) ` `` as code',
+    '```md\n$x^2$ and \\(y^2\\)\n```\n',
+    '~~~js\nconst x = "$x^2$"\n~~~',
+    'escaped \\$x^2\\$ or \\\\(x^2\\\\)',
+    'ordinary long paragraph followed by \\(x^2',
+    'text $x^2\nnext line$',
+    'test $\\unknown{x}$ and \\(\\input{file}\\)',
+    'large $' + 'a'.repeat(520) + '$ end',
+  ])
+    check(input, input);
+  check('Price $5 and $x^2$, `$x^2$` and \\(y^2\\).', 'Price $5 and x², `$x^2$` and y².');
+  const stream = new MarkdownStream();
+  const lead = 'This long paragraph costs $5 per user: ';
+  assert.equal(stream.feed(lead + '$x^'), lead);
+  assert.equal(stream.pendingSource(), '$x^');
+  assert.equal(stream.feed('2$ '), 'x² ');
+  assert.equal(stream.feed('unfinished \\('), 'unfinished ');
+  assert.equal(stream.feed('', true), '\\(');
+});
+
+const displays = [
+  [String.raw`x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}`, 'x = (-b ± √(b² - 4ac)) / (2a)'],
+  [String.raw`\begin{pmatrix}1&2\\3&4\end{pmatrix}`, '[[1, 2], [3, 4]]'],
+  [String.raw`\begin{aligned}a&=b+c\\d&=e\end{aligned}`, 'a = b + c; d = e'],
+  [String.raw`\int_0^\infty e^{-x^2}\,dx=\frac{\sqrt{\pi}}{2}`, '∫₀^(∞) e^(-x²) dx = √(π) / 2'],
+];
+test('display equations use offline glyph paths on transparent backgrounds, independent of Mermaid', () => {
+  for (const protocol of ['kitty', 'sixel']) {
+    const p = new Pictures(wtCell, screen, { protocol, foreground: '#abcdef', background: '#071523' });
+    const cfg = { ...defaults, mermaid: 'off', picture: p.picture };
+    for (const [src, text] of displays) {
+      const input = `\\[${src}\\]`;
+      check(input, text, { ...cfg, graphics: 'off' });
+      check(input, text, {
+        ...cfg,
+        picture() {
+          throw Error('unavailable');
+        },
+      });
+      const output = render(input, cfg);
+      assert.match(output, /~\w+\.00~/);
+      check(input, output, cfg);
+      const item = p.bySource.get('math\0' + src);
+      assert.match(item.v.svg, /<path /);
+      assert.doesNotMatch(item.v.svg, /<text|<image|<use|currentColor/);
+      assert.deepEqual(compactRows(item, 80), [text]);
+      const { pixels } = p.cache.get(item.id).image;
+      assert.equal(pixels[3], 0);
+      const alpha = pixels.filter((_, i) => i % 4 === 3);
+      assert.ok(alpha.some((a) => a === 255));
+      assert.equal(
+        alpha.some((a) => a > 0 && a < 255),
+        protocol === 'kitty',
+      );
+      const ix = pixels.findIndex((v, i) => i % 4 === 0 && v === 171);
+      assert.notEqual(ix, -1);
+      assert.deepEqual([...pixels.slice(ix, ix + 3)], [171, 205, 239]);
+      assert.ok(p.band(item, 80, 0, item.rows).length > 100);
+    }
+    assert.equal(p.byId.size, displays.length);
+  }
+});
+
+test('invalid syntax never reaches typesetting, and too narrow displays retain full source', () => {
+  for (const src of [
+    String.raw`\begin{matrix}1&2\\3\end{matrix}`,
+    String.raw`\begin{aligned}x&=1\end{matrix}`,
+    String.raw`\begin{matrix}1&\require{html}\end{matrix}`,
+    String.raw`\boxed{\href{foo}{x}}`,
+    String.raw`\frac{1}{2}\def\x{1}`,
+    String.raw`\frac{1}{2}`.repeat(60),
+  ]) {
+    assert.equal(formula(src), undefined);
+    const input = `$$${src}$$`;
+    check(input, input);
+  }
+  const input = `$$${displays[0][0]}$$`;
+  assert.equal(
+    render(input, defaults, () => 20),
+    input,
+  );
+});

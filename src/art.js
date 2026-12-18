@@ -380,7 +380,7 @@ function compactFlow(v, viewport) {
 }
 
 export function raster(v, maxWidth, maxHeight, zoom = 1, cellHeight = 20, viewport = maxHeight) {
-  if (!v.bitmap && !fontsAvailable()) return;
+  if (!v.bitmap && !v.ink && !fontsAvailable()) return;
   const limit = Math.min(1440, maxWidth);
   const height = Math.min(1920, maxHeight);
   const chain = !!v.layout;
@@ -393,7 +393,11 @@ export function raster(v, maxWidth, maxHeight, zoom = 1, cellHeight = 20, viewpo
   // chart may exceed the preferred area only to keep labels legible. The
   // physical width and the already reserved rows remain hard boundaries.
   const em = cellHeight / (chain ? 16 : v.fontSize);
-  const preferred = Math.min(0.81 * em, (chain ? limit : limit * 0.78) / v.width, viewport / v.height);
+  const preferred = Math.min(
+    v.ink ? em : 0.81 * em,
+    (chain ? limit : limit * 0.78) / v.width,
+    viewport / v.height,
+  );
   const scale = v.bitmap
     ? Math.min(zoom, limit / v.width, height / v.height, viewport / v.height)
     : Math.min(
@@ -406,7 +410,7 @@ export function raster(v, maxWidth, maxHeight, zoom = 1, cellHeight = 20, viewpo
   if (v.bitmap ? scale * v.width < 1 : scale < 0.8) return;
   const target = Math.floor(v.width * scale + 1e-7);
   const renderer = new Resvg(v.svg, {
-    font: v.bitmap ? { loadSystemFonts: false } : systemFonts,
+    font: v.bitmap || v.ink ? { loadSystemFonts: false } : systemFonts,
     background: v.background,
     fitTo: { mode: 'width', value: target },
   });
@@ -436,7 +440,8 @@ function quantize(pixels) {
   const mapped = Uint8Array.from(pixels);
   const rgba = new Uint32Array(mapped.buffer);
   const histogram = new Map();
-  for (const c of rgba) histogram.set(c, (histogram.get(c) || 0) + 1);
+  for (const c of rgba) if (c) histogram.set(c, (histogram.get(c) || 0) + 1);
+  if (!histogram.size) return { palette: [0], mapped };
   const shades = [...histogram].map(([color, count]) => ({ color, count, distance: Infinity }));
   const palette = [];
   let next = shades.reduce((a, b) => (a.count >= b.count ? a : b));
@@ -463,6 +468,6 @@ function quantize(pixels) {
     }
   }
   const lookup = new Map(shades.map((s) => [s.color, s.nearest]));
-  for (let i = 0; i < rgba.length; i++) rgba[i] = lookup.get(rgba[i]);
+  for (let i = 0; i < rgba.length; i++) rgba[i] = lookup.get(rgba[i]) ?? 0;
   return { palette, mapped };
 }

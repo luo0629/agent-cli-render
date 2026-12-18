@@ -43,7 +43,10 @@ async function probe(env, ...chunks) {
   const output = {
     isTTY: true,
     write(query) {
-      assert.equal(query.replace(/\x1b_Gi=\d+,a=q,.*?\x1b\\/, ''), '\x1b]11;?\x1b\\\x1b[c\x1b[16t');
+      assert.equal(
+        query.replace(/\x1b_Gi=\d+,a=q,.*?\x1b\\/, ''),
+        '\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b[c\x1b[16t',
+      );
       for (const chunk of chunks) input.write(Buffer.from(chunk));
     },
   };
@@ -221,12 +224,21 @@ test('paint only visible rows, preserve input cursor, skip unchanged frames and 
   term.dispose();
 });
 
-test('OSC 11 colors: split replies, both terminators, forced themes, no input leakage', async () => {
+test('OSC 10/11 colors: split replies, both terminators, forced themes, no input leakage', async () => {
   const st = '\x1b]11;rgb:ffff/8080/0000\x1b\\';
   assert.equal(backgroundOf(st), '#ff8000');
   assert.equal(backgroundOf('\x1b]11;rgb:c/c/c\x07'), '#cccccc');
-  const result = await probe({}, wtDA, '\x1b[6;20;10t', 'abc', st.slice(0, 10), st.slice(10));
+  const result = await probe(
+    {},
+    wtDA,
+    '\x1b[6;20;10t',
+    'abc',
+    '\x1b]10;rgb:1234/abcd/0000\x07',
+    st.slice(0, 10),
+    st.slice(10),
+  );
   assert.equal(result.background, '#ff8000');
+  assert.equal(result.foreground, '#12ab00');
   assert.equal(result.rest, 'abc');
   assert.equal(appearance('auto', '#101725').bg, '#101725');
   assert.equal(appearance('auto', '#f9f9ff').name, 'light');

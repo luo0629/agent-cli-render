@@ -1,9 +1,11 @@
-// OSC 11 replies use one to four hex digits per channel and either ST or BEL.
+// OSC 10 and 11 replies use one to four hex digits per channel and either ST or BEL.
 export const backgroundReply =
   /\x1b\]11;rgb:([0-9a-f]{1,4})\/([0-9a-f]{1,4})\/([0-9a-f]{1,4})(?:\x07|\x1b\\)/i;
+export const foregroundReply = new RegExp(backgroundReply.source.replace('11;', '10;'), 'i');
 const hex = (n) => Math.round(n).toString(16).padStart(2, '0');
-export function backgroundOf(reply) {
-  const match = backgroundReply.exec(reply);
+export const backgroundOf = (reply) => colorOf(backgroundReply.exec(reply));
+export const foregroundOf = (reply) => colorOf(foregroundReply.exec(reply));
+function colorOf(match) {
   if (match)
     return (
       '#' +
@@ -13,7 +15,7 @@ export function backgroundOf(reply) {
         .join('')
     );
 }
-const channels = (color) =>
+export const channels = (color) =>
   color
     .slice(1)
     .match(/../g)

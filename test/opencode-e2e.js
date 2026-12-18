@@ -27,6 +27,9 @@ const answer = [
   '| 测试 | 42 |\n\n',
   '> [!NOTE]\n',
   '> local fixture\n\n',
+  'Energy: $E=mc',
+  '^2$ and \\(x_1\\)\n\n',
+  '\\[\\frac{a+b}{2}\\]\n\n',
   'END-FIXTURE\n\nAll done.',
 ];
 // Send deltas only after the TUI has loaded the new session, and hold the final
@@ -216,6 +219,9 @@ async function run(session) {
     const chat = screen(0, 98);
     assert.match(chat, /│ 名称 │ 值 +│/);
     assert.match(chat, /提示 · NOTE/);
+    assert.match(chat, /Energy: E = mc² and x₁/);
+    if (mode === 'off') assert.match(chat, /\(a \+ b\) \/ 2/);
+    else assert.doesNotMatch(chat, /\\frac|\(a \+ b\) \/ 2/);
     assert.doesNotMatch(chat, /```mermaid|flowchart LR|~[\da-f]{10}\.\d\d~|\| --- \|/);
     assert.match(screen(98), /Context[\s\S]*LSP/);
     if (mode === 'off') assert.match(chat, /│\s*Queue\s*│[\s\S]*↓[\s\S]*│\s*Done\s*│/);

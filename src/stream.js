@@ -1,4 +1,6 @@
-import { textFormula } from './formula.js';
+import { formula } from './formula.js';
+import { InlineMath } from './inline-math.js';
+import { width } from './cells.js';
 import { table, divider, cells, alertStart, alertBlock } from './markdown.js';
 import { diagram } from './diagrams.js';
 import { defaults, available } from './config.js';
@@ -9,10 +11,11 @@ const maxBlock = 32768;
 // the same rule for batched playback and incremental delivery.
 const canBeHeader = (s) => /^ {0,3}\|/.test(s) || s.slice(0, 17).includes('|');
 // One parser per assistant item, shared by stream handling and history playback.
-// Only a provisional header line or an open rich block needs lookahead.
+// Only a provisional header, open rich block or inline delimiter needs lookahead.
 export class MarkdownStream {
   constructor(cfg = defaults, columns = () => process.stdout.columns || 88) {
     this.cfg = cfg;
+    if (cfg.math) this.inline = new InlineMath();
     this.columns = columns;
     this.tail = '';
     this.inLine = false;
@@ -25,16 +28,30 @@ export class MarkdownStream {
     return text.replace(/^(`{3,})text\n([\s\S]*?)\n\1(?=\r?$)/gm, '$2');
   }
   pendingSource() {
-    return (this.block?.raw ?? '') + this.tail;
+    return (this.block?.raw ?? '') + this.tail + (this.inline?.pending ?? '');
   }
   math(source, w) {
-    return this.cfg.picture?.(source, w, 'math') || textFormula(source, w);
+    const parsed = formula(source);
+    if (!parsed) return;
+    if (parsed.complex && this.cfg.picture && this.cfg.graphics !== 'off') {
+      try {
+        const image = this.cfg.picture(source, w, 'math');
+        if (image) return image;
+      } catch {
+        // A failed rasterization must not discard the readable text.
+      }
+    }
+    if (width(parsed.text) <= w) return parsed.text;
+  }
+  prose(raw, end = true) {
+    return this.inline ? this.inline.feed(raw, end) : raw;
   }
   finish() {
     const b = this.block;
     if (!b) return '';
     this.block = null;
     const raw = b.raw;
+    if (b.kind === 'header') return this.prose(raw);
     const eol = raw.match(/\r?\n$/)?.[0] || '';
     const body = eol ? raw.slice(0, -eol.length) : raw;
     const w = available(this.cfg, this.columns());
@@ -128,7 +145,8 @@ export class MarkdownStream {
       const title = /^ {0,3}(#{1,6})[ \t]+(.+)$/.exec(s);
       if (title) {
         const label = title[2].replace(/[ \t]+#+[ \t]*$/, '').trim();
-        if (label) return prefix + this.cfg.heading(title[1].length, label) + raw.slice(s.length);
+        if (label)
+          return prefix + this.cfg.heading(title[1].length, this.prose(label)) + raw.slice(s.length);
       }
     }
     if (this.cfg.alerts && alertStart.test(s)) {
@@ -146,7 +164,7 @@ export class MarkdownStream {
       return prefix;
     }
     this.paragraph = !!s.trim();
-    return prefix + raw;
+    return prefix + this.prose(raw);
   }
   feed(chunk, final = false) {
     if (!this.cfg.enabled) return chunk;
@@ -159,7 +177,7 @@ export class MarkdownStream {
       const raw = text.slice(start, nl < 0 ? text.length : nl + 1);
       start += raw.length;
       if (this.inLine) {
-        out += raw;
+        out += this.literalLine ? raw : this.prose(raw, nl >= 0 || final);
         this.inLine = nl < 0;
         continue;
       }
@@ -180,17 +198,19 @@ export class MarkdownStream {
       ) {
         this.inLine = true;
         this.paragraph = true;
-        out += raw;
+        this.literalLine = false;
+        out += this.prose(raw, false);
       } else if (raw.length > maxBlock) {
         if (this.block?.mark) {
           out += this.block.raw;
           this.block = { kind: 'literal', raw: '', mark: this.block.mark, close: this.block.close };
         } else out += this.finish();
         this.inLine = true;
+        this.literalLine = true;
         out += raw;
       } else this.tail = raw;
     }
-    if (final) out += this.finish();
+    if (final) out += this.finish() + this.prose('');
     return out;
   }
 }

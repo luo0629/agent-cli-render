@@ -418,13 +418,25 @@ enabled = false
     }
     console.log('PASS backend originals remain unchanged');
     // Both paths use the same isolated provider. No real model or tool calls.
-    text = String.raw`Formula:
+    text = String.raw`Formula: \(E=mc^2\)
 
 \[
 \boxed{\displaystyle \sum_{k=1}^{n} k^2 = \frac{n(n+1)(2n+1)}{6}}
 \]
 
 END-DEMO`;
+    const hybrid = await screenTest('sixel-math', process.execPath, [
+      cli,
+      '--graphics',
+      'sixel',
+      'codex',
+      ...launch,
+      'please display fixture',
+    ]);
+    assert.match(hybrid, /E = mc²/);
+    assert.match(hybrid, /input-alive/);
+    assert.doesNotMatch(hybrid, /~[a-f0-9]{10}\.\d{2}~|\\boxed|\\displaystyle|∑/);
+    console.log('PASS hybrid: inline text and typeset sum through Sixel');
     fs.writeFileSync(env.AGENT_CLI_RENDER_CONFIG, JSON.stringify({ graphics: 'off' }));
     for (const [label, flags] of [
       ['private-bridge', launch],
@@ -437,6 +449,7 @@ END-DEMO`;
         'please display fixture',
       ]);
       assert.match(result, /∑ₖ₌₁ⁿ k²/);
+      assert.match(result, label === 'local-screen' ? /E ?= ?mc²/ : /E = mc²/);
       assert.doesNotMatch(result, /\\boxed|\\displaystyle/);
       console.log(`PASS ${label}: boxed formula in text mode`);
     }

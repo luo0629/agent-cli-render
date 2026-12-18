@@ -23,6 +23,9 @@ assert.match(run('codex', '--version'), /codex-cli \d/);
 assert.match(run('doctor'), /\[claude\]/);
 assert.ok(run('preview', '--graphics', 'off').length > 100);
 const require = createRequire(cli);
+const { Pictures, wtCell } = require(join(root, 'src/graphics.js'));
+const pictures = new Pictures(wtCell, { columns: 80, rows: 24 });
+assert.match(pictures.picture('\\frac{a+b}{2}', 72, 'math'), /~\w+\.00~/);
 const pty = require('node-pty');
 const child = pty.spawn(process.execPath, [cli, '--graphics', 'sixel', 'graphics-test'], {
   cols: 100,

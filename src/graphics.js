@@ -1,10 +1,29 @@
+import { createRequire } from 'node:module';
 import { formula } from './formula.js';
 import { localImage } from './images.js';
 import { imageId, queryKitty, transport, kittyPayload, transmitKitty } from './kitty.js';
-import { appearance, backgroundOf, backgroundReply } from './appearance.js';
+import {
+  appearance,
+  channels,
+  backgroundOf,
+  backgroundReply,
+  foregroundReply,
+  foregroundOf,
+} from './appearance.js';
 import { randomBytes } from 'node:crypto';
 import { fenced } from './cells.js';
 import { vector, raster, encode } from './art.js';
+
+const require = createRequire(import.meta.url);
+function mathVector(source, theme) {
+  const parsed = formula(source);
+  if (!parsed?.complex) return;
+  try {
+    return require('./math-svg.cjs')(source, theme, parsed.text);
+  } catch {
+    return;
+  }
+}
 
 export const wtCell = { width: 10, height: 20 };
 // A Windows Terminal session can inherit TERM=dumb from its launcher. These
@@ -65,7 +84,10 @@ export async function detect(
         reply += chunk.toString('latin1');
         if (reply.length > 2048) return done();
         if (attributes(reply) && cellReply.test(reply)) {
-          if ((!askKitty || kittyReply.test(reply)) && (theme !== 'auto' || backgroundReply.test(reply)))
+          if (
+            (!askKitty || kittyReply.test(reply)) &&
+            (theme !== 'auto' || (backgroundReply.test(reply) && foregroundReply.test(reply)))
+          )
             return done();
           grace ??= setTimeout(done, 70);
         }
@@ -73,6 +95,7 @@ export async function detect(
       input.on('data', read);
       input.resume();
       const queries = [
+        theme === 'auto' ? '\x1b]10;?\x1b\\' : '',
         theme === 'auto' ? '\x1b]11;?\x1b\\' : '',
         askKitty ? queryKitty(id) : '',
         '\x1b[c',
@@ -85,14 +108,16 @@ export async function detect(
     input.setRawMode(!!raw);
     const rest = (askKitty ? reply.replace(kittyReply, '') : reply)
       .replace(backgroundReply, '')
+      .replace(foregroundReply, '')
       .replace(/\x1b\[(?:\?[\d;]+c|6;\d+;\d+t)/g, '');
     if (rest) input.unshift(Buffer.from(rest, 'latin1'));
   }
   const background = backgroundOf(reply);
+  const foreground = foregroundOf(reply);
   const kitty = askKitty && kittyReply.exec(reply)?.[1] === 'OK';
   const protocol = kitty ? 'kitty' : 'sixel';
   const cell = kitty ? geometry(reply) : capabilities(reply);
-  if (cell) return { cell, background, protocol, passthrough, reason: '终端已确认' };
+  if (cell) return { cell, background, foreground, protocol, passthrough, reason: '终端已确认' };
   if (kitty) return { reason: 'Kitty 已确认，但未取得有效的单元格尺寸（CSI 16 t）' };
   if (env.TMUX && !passthrough)
     return { reason: 'tmux 未确认图形和单元格尺寸；可在允许透传后设置 tmuxPassthrough: true' };
@@ -107,6 +132,7 @@ export async function detect(
       protocol,
       passthrough,
       background,
+      foreground,
       reason: '已确认 Sixel，使用 Windows Terminal 默认尺寸',
     };
   return { reason: '未收到单元格尺寸应答（CSI 16 t）' };
@@ -120,6 +146,7 @@ export class Pictures {
   cache = new Map();
   constructor(cell, screen, options = {}) {
     this.theme = appearance(options.theme, options.background);
+    if (options.foreground) this.theme.fg = options.foreground;
     this.imageRoot = options.imageRoot;
     this.scale = options.scale ?? 1;
     this.fixedWidth = options.width || 0;
@@ -137,7 +164,7 @@ export class Pictures {
     if (this.byId.size >= 64 || columns < 20) return;
     const v =
       kind === 'math'
-        ? formula(src, this.theme)
+        ? mathVector(src, this.theme)
         : kind === 'image'
           ? localImage(src, this.imageRoot, this.theme)
           : vector(src, this.theme);
@@ -163,7 +190,23 @@ export class Pictures {
     // policy on first paint, cache misses and width / height changes.
     const height = this.cell.height;
     const viewport = Math.max(1, this.screen.rows - 6) * height * 0.7;
-    return raster(v, limit, slots * height - 5, this.scale, height, viewport);
+    const image = raster(v, limit, slots * height - 5, this.scale, height, viewport);
+    if (image && v.ink) {
+      // Kitty accepts straight alpha. Sixel only has transparent/opaque pixels:
+      // blend the edge coverage against the terminal, leaving empty pixels clear.
+      const fg = channels(v.ink);
+      const bg = channels(this.theme.bg);
+      const pixels = image.pixels;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const alpha = pixels[i + 3] / 255;
+        if (!alpha) continue;
+        for (let c = 0; c < 3; c++)
+          pixels[i + c] =
+            this.protocol === 'kitty' ? fg[c] : Math.round(fg[c] * alpha + bg[c] * (1 - alpha));
+        if (this.protocol !== 'kitty') pixels[i + 3] = 255;
+      }
+    }
+    return image;
   }
   remember(item, limit, image) {
     // Keep only a few pixel buffers, regenerating historical images on demand.

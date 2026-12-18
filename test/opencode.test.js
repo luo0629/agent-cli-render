@@ -217,14 +217,14 @@ test('live and historical OpenCode text share heading, formula and opt-in image 
     heading: (level, text) => `heading ${level}: ${text}`,
     picture: (src, cols, kind) => `${kind}: ${src}`,
   };
-  const text = '## Title\n\n$$x+y$$\n\n![local](chart.png)\n';
-  const expected = 'heading 2: Title\n\nmath: x+y\n\nimage: ![local](chart.png)\n';
+  const text = '## Title\n\n$$x+y$$\n\n$$\\frac{a}{b}$$\n\n![local](chart.png)\n';
+  const expected = 'heading 2: Title\n\nx + y\n\nmath: \\frac{a}{b}\n\nimage: ![local](chart.png)\n';
   const history = { info, parts: [{ ...part, text }] };
   assert.equal(transformMessagesPayload(history, cfg).payload.parts[0].text, expected);
   const filter = createEventFilter(cfg);
   filter.seedMessages({ info, parts: [part] });
   const out = [];
-  for (const chunk of ['## Ti', 'tle\n\n$$x', '+y$$\n\n![local]', '(chart.png)\n'])
+  for (const chunk of ['## Ti', 'tle\n\n$$x', '+y$$\n\n$$\\frac{a}{b}$$\n\n![local]', '(chart.png)\n'])
     filter.handleFrame(frame(delta(chunk)), (s) => out.push(parse(s).properties.delta));
   assert.equal(out.join(''), expected);
 });
@@ -234,7 +234,7 @@ test('OpenCode renders boxed formulas in assistant history and deltas', () => {
   const text = '\\[\\boxed{\\displaystyle k^2}\\]\n';
   const history = { info, parts: [{ ...part, text }] };
   filter.seedMessages(history);
-  assert.match(history.parts[0].text, /│ k² │/);
+  assert.match(history.parts[0].text, /^k²\n$/);
   const out = [];
   filter.handleFrame(frame(delta(text)), (s) => out.push(parse(s).properties.delta));
   assert.equal(out.join(''), history.parts[0].text);

@@ -82,7 +82,7 @@ npm uninstall -g agent-cli-render  # 卸载
   <img src="docs/preview-zh.png" width="780" alt="">
 </p>
 
-> 图形模式支持常用流程图、时序图、类图、ER 图、状态图、XY 图与简单饼图；也支持简单甘特图、缩进思维导图和基础块级公式。复杂语法保留文字或源码。
+> 图形模式支持常用流程图、时序图、类图、ER 图、状态图、XY 图与简单饼图；也支持简单甘特图和缩进思维导图。行内公式直接显示为 `E = mc²`；分式、求和、矩阵等独立公式在支持图形的终端中自动排版。
 
 ## 常用命令
 
@@ -116,12 +116,12 @@ npm uninstall -g agent-cli-render  # 卸载
 | `graphics` | `auto` | `auto` 自动检测、`sixel` / `kitty` 强制协议、`off` 关闭 |
 | `diagramSource` | `hidden` | `below` 在图下附可复制的 Mermaid 源码，`only` 只显示源码 |
 | `tmuxPassthrough` | `false` | VS Code、SSH、tmux 默认探测；仅在 tmux 已允许透传时开启此项 |
-| `math` | `true` | 显示 `\[...\]`、`$$...$$` 或 `math` / `latex` 围栏中的基础公式，不支持图片时使用字符排版 |
+| `math` | `true` | 识别 `$...$`、`\(...\)`、`$$...$$`、`\[...\]` 和 `math` / `latex` 代码块。不支持图形时显示文本 |
 | `imageRoot` | `""` | 默认不读图片。填入专用目录绝对路径后，仅显示目录内的相对路径 PNG，不联网 |
 | `theme` | `auto` | `auto` 跟随终端背景，或固定 `dark` / `light` |
-| `scale` | `1` | `0.75`–`1.5`，仅缩放图表，不改变终端字体 |
+| `scale` | `1` | `0.75`–`1.5`，缩放图形，不改变终端字体 |
 | `tables` | `auto` | `auto` 自适应、`grid` 网格对齐、`stack` 堆叠视图、`off` |
-| `mermaid` | `auto` | `auto`（启用图形）、`compact`、`native`、`off` |
+| `mermaid` | `auto` | `auto`、`compact`、`native`、`off` |
 | `headings` / `alerts` | `true` | 设为 `false` 可分别关闭标题或提示块增强 |
 
 也可通过环境变量 `AGENT_CLI_RENDER_CONFIG` 指定配置文件路径，更多参数见 [完整使用手册](docs/guide.zh-CN.md#配置)。

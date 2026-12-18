@@ -1,6 +1,3 @@
-import { fenced, panel, width } from './cells.js';
-// Small, offline display-math subset. No macro expansion or resource loading.
-// An unsupported token cancels the entire conversion, preserving the source.
 const symbols = new Map(
   Object.entries({
     alpha: 'α',
@@ -14,6 +11,12 @@ const symbols = new Map(
     pi: 'π',
     omega: 'ω',
     phi: 'φ',
+    epsilon: 'ϵ',
+    rho: 'ρ',
+    tau: 'τ',
+    eta: 'η',
+    nu: 'ν',
+    psi: 'ψ',
     Delta: 'Δ',
     Sigma: 'Σ',
     Omega: 'Ω',
@@ -33,6 +36,12 @@ const symbols = new Map(
     sum: '∑',
     prod: '∏',
     int: '∫',
+    lim: 'lim',
+    nabla: '∇',
+    ell: 'ℓ',
+    ldots: '…',
+    cdots: '⋯',
+    ',': ' ',
     partial: '∂',
     sin: 'sin',
     cos: 'cos',
@@ -41,149 +50,116 @@ const symbols = new Map(
     ln: 'ln',
   }),
 );
-const move = (box, x, y, scale = 1) =>
-  `<g transform="translate(${x} ${y}) scale(${scale})">${box.svg}</g>`;
-const superscripts = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ';
-const subscripts = '₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₙᵢₖₓ';
-function scriptText(type, text) {
-  const alphabet = type === '^' ? superscripts : subscripts;
-  const chars = [...text].map((ch) => alphabet['0123456789+-=()nikx'.indexOf(ch)]);
-  return chars.every(Boolean) ? chars.join('') : `${type}(${text})`;
-}
-const parens = (text) => (/^(?:[a-zA-Z]|[0-9]+)$/.test(text) ? text : `(${text})`);
-export function formula(source, theme = { fg: 'currentColor' }) {
-  if (!source || source.length > 512 || /[^a-zA-Z0-9+\-*/=.,():|^_{}\\ \n\r]/.test(source)) return;
-  const tokens = source.match(/\\[a-zA-Z]+|\S/g) ?? [];
-  let i = 0;
+const scripts = {
+  '^': ['0123456789+-=()ni', '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ'],
+  _: ['0123456789+-=()nikx', '₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₙᵢₖₓ'],
+};
+const simple = (s) => /^(?:[a-zA-Zα-ωΑ-Ω]|[0-9]+)$/.test(s);
+const parens = (s) => (simple(s) ? s : `(${s})`);
+
+// This is also the allowlist before typesetting. Never pass arbitrary TeX,
+// macros, resource references or unbounded environments to the SVG engine.
+export function formula(source) {
+  if (!source || source.length > 512 || /[^a-zA-Z0-9+\-*/=.,():|^_{}\\ &\n\r]/.test(source)) return;
+  const tokens = source.match(/\\(?:[a-zA-Z]+|[\\,])|\S/g) ?? [];
+  let i = 0,
+    complex = false;
+  function expect(t) {
+    if (tokens[i++] !== t) throw Error('unexpected token');
+  }
   function group(depth) {
-    if (tokens[i++] !== '{') throw Error('expected group');
+    expect('{');
     const result = sequence(depth + 1);
-    if (tokens[i++] !== '}') throw Error('missing brace');
+    expect('}');
     return result;
   }
+  function environment(depth) {
+    expect('{');
+    let name = '';
+    while (/^[a-z]$/.test(tokens[i])) name += tokens[i++];
+    expect('}');
+    const aligned = name === 'aligned' || name === 'gathered';
+    if (!aligned && !['matrix', 'pmatrix', 'bmatrix'].includes(name))
+      throw Error('unsupported environment');
+    const rows = [];
+    let cols;
+    do {
+      const row = [];
+      do {
+        if (row.length) i++;
+        row.push(sequence(depth + 1).text);
+      } while (tokens[i] === '&');
+      cols ??= row.length;
+      if (row.length !== cols || cols > 8 || rows.length >= 8) throw Error('invalid grid');
+      rows.push(row.join(aligned ? ' ' : ', '));
+      if (tokens[i] !== '\\\\') break;
+      i++;
+    } while (true);
+    expect('\\end');
+    for (const ch of `{${name}}`) expect(ch);
+    return aligned ? rows.join('; ') : `[[${rows.join('], [')}]]`;
+  }
   function atom(depth) {
-    if (tokens[i] === '{') {
-      const a = group(depth);
-      return { ...a, text: parens(a.text) };
-    }
+    if (tokens[i] === '{') return parens(group(depth).text);
     const t = tokens[i++];
-    if (t === '\\boxed') {
-      const a = group(depth);
-      return {
-        w: a.w + 16,
-        up: a.up + 8,
-        down: a.down + 8,
-        text: `【${a.text}】`,
-        svg:
-          `<rect x="0" y="${-a.up - 8}" width="${a.w + 16}" height="${a.up + a.down + 16}" fill="none" stroke="${theme.fg}"/>` +
-          move(a, 8, 0),
-      };
-    }
-    if (t === '\\frac') {
+    if (!t || /^(?:[}&_^]|\\\\|\\end)$/.test(t)) throw Error('expected symbol');
+    if (/^\\(?:begin|boxed|sqrt|d?frac|sum|prod|int|lim)$/.test(t)) complex = true;
+    if (t === '\\begin') return environment(depth);
+    if (t === '\\boxed') return `【${group(depth).text}】`;
+    if (t === '\\sqrt') return `√(${group(depth).text})`;
+    if (t === '\\frac' || t === '\\dfrac') {
       const a = group(depth),
-        b = group(depth),
-        w = Math.max(a.w, b.w) + 8;
-      return {
-        w,
-        text: `${parens(a.text)}/${parens(b.text)}`,
-        up: a.up + a.down + 10,
-        down: b.up + b.down + 2,
-        svg:
-          move(a, (w - a.w) / 2, -a.down - 9) +
-          `<path d="M0 -5 H${w}" stroke="${theme.fg}"/>` +
-          move(b, (w - b.w) / 2, b.up - 1),
-      };
+        b = group(depth);
+      const ratio = `${a.additive ? parens(a.text) : a.text} / ${parens(b.text)}`;
+      // Keep the fraction together when the next atom multiplies or raises it.
+      const next = tokens[i];
+      return next && !['}', ')', '+', '-', '=', ',', '&', '\\\\', '\\end', '\\pm'].includes(next)
+        ? `(${ratio})`
+        : ratio;
     }
-    if (t === '\\sqrt') {
-      const a = group(depth);
-      return {
-        text: `√(${a.text})`,
-        w: a.w + 22,
-        up: a.up + 4,
-        down: a.down,
-        svg:
-          `<path d="M1 -6 L5 -7 L10 ${a.down - 1} L17 ${-a.up - 3} H${a.w + 21}" fill="none" stroke="${theme.fg}"/>` +
-          move(a, 20, 0),
-      };
-    }
-    if (!t || /^[}_^]$/.test(t)) throw Error('expected symbol');
     const label = t.startsWith('\\') ? symbols.get(t.slice(1)) : t;
     if (!label) throw Error('unknown symbol');
-    const w = label.length > 1 ? label.length * 11 : /[+×=∑∏→±]/.test(label) ? 20 : 13;
-    return {
-      w,
-      text: label,
-      up: 17,
-      down: 6,
-      svg: `<text x="${w / 2}" y="0" text-anchor="middle">${label}</text>`,
-    };
+    return label === '*' ? '·' : label;
   }
   function sequence(depth) {
     if (depth > 8) throw Error('too deep');
-    let w = 0,
-      up = 0,
-      down = 0,
-      text = '',
-      svg = '';
-    // All outer formulas are display math already.
+    let text = '',
+      level = 0,
+      additive = false;
     if (tokens[i] === '\\displaystyle') i++;
-    while (i < tokens.length && tokens[i] !== '}') {
+    while (i < tokens.length && !['}', '&', '\\\\', '\\end'].includes(tokens[i])) {
       const a = atom(depth);
-      text += a.text;
-      const limits = a.text === '∑' || a.text === '∏';
-      const scripts = new Map();
+      if (a === '(') level++;
+      if (a === ')') level--;
+      const operator = /^[+\-±=×·÷≤≥≈≠→/]$/.test(a);
+      if (!level && /^[+\-±=≤≥≈≠→]$/.test(a)) additive = true;
+      const unary = /^[+\-±]$/.test(a) && (!text || /[ (]$/.test(text));
+      text += operator && !unary ? ` ${a} ` : a;
+      const seen = new Set();
       while (tokens[i] === '^' || tokens[i] === '_') {
         const type = tokens[i++];
-        if (scripts.has(type)) throw Error('duplicate script');
-        const script = tokens[i] === '{' ? group(depth) : atom(depth);
-        scripts.set(type, script);
-        text += scriptText(type, script.text);
+        if (seen.has(type)) throw Error('duplicate script');
+        seen.add(type);
+        const value = tokens[i] === '{' ? group(depth).text : atom(depth);
+        const [plain, raised] = scripts[type];
+        const chars = [...value.replaceAll(' ', '')].map((ch) => raised[plain.indexOf(ch)]);
+        if (chars.every(Boolean)) text += chars.join('');
+        else {
+          complex = true;
+          text += type + parens(value);
+        }
       }
-      const extra = Math.max(0, ...[...scripts.values()].map((script) => script.w * 0.68));
-      const span = limits ? Math.max(a.w, extra) : a.w;
-      svg += move(a, w + (span - a.w) / 2, 0);
-      up = Math.max(up, a.up);
-      down = Math.max(down, a.down);
-      for (const [type, script] of scripts) {
-        const x = limits ? w + (span - script.w * 0.68) / 2 : w + a.w;
-        const y =
-          type === '^'
-            ? -a.up + (limits ? -1 : 7) - script.down * 0.68
-            : a.down + (limits ? 1 : -6) + script.up * 0.68;
-        svg += move(script, x, y, 0.68);
-        up = Math.max(up, script.up * 0.68 - y);
-        down = Math.max(down, script.down * 0.68 + y);
-      }
-      if (limits) text += ' ';
-      w += limits ? span + 5 : span + extra;
+      if (/^(?:[∑∏∫]|lim|sin|cos|tan|log|ln)$/.test(a)) text += ' ';
     }
-    if (!w) throw Error('empty expression');
-    return { w, up, down, svg, text };
+    text = text.trim().replace(/ +/g, ' ');
+    if (!text) throw Error('empty expression');
+    return { text, additive };
   }
   try {
-    const box = sequence(0);
-    if (i !== tokens.length || box.w > 1400) return;
-    const width = Math.ceil(box.w + 22),
-      height = Math.ceil(box.up + box.down + 20);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="sans-serif" font-size="18" fill="${theme.fg}">${move(box, 11, box.up + 10)}</svg>`;
-    return {
-      svg,
-      width,
-      height,
-      text: box.text.replaceAll('=', ' = '),
-      fontSize: 16,
-      background: theme.bg,
-    };
+    const { text } = sequence(0);
+    if (i !== tokens.length) return;
+    return { text: text.replace(/^【([^【】]+)】$/, '$1'), complex };
   } catch {
     return;
   }
-}
-
-// Use exactly the same bounded grammar for image and character output.
-export function textFormula(source, columns) {
-  const text = formula(source)?.text;
-  if (!text) return;
-  const boxed = /^【([^【】]+)】$/.exec(text)?.[1];
-  if (boxed && width(boxed) + 4 <= columns) return fenced(panel([boxed], width(boxed)));
-  if (width(text) <= columns) return fenced([text]);
 }

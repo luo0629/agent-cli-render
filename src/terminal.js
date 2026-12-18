@@ -63,15 +63,16 @@ export class SyncFrames {
 export function compactRows(item, cols) {
   const src = item.src?.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ') ?? '';
   if (cols < 2 || !src) return [];
-  const body = cols >= 16 && diagram(src, cols, { ...defaults, mermaid: 'compact' }, '');
+  const body = !item.v?.ink && cols >= 16 && diagram(src, cols, { ...defaults, mermaid: 'compact' }, '');
   const lines = body && /^```text\n([\s\S]*)\n```$/.exec(body)?.[1].split('\n');
   if (lines && lines.length <= item.rows && lines.every((s) => width(s) <= cols)) return lines;
   const summary = wrap(
-    src
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .join(' · '),
+    item.v?.text ??
+      src
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join(' · '),
     cols,
   );
   if (summary.length > item.rows) {

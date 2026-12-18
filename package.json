@@ -58,13 +58,14 @@
     "pack:platform": "node scripts/pack-platform.js"
   },
   "dependencies": {
-    "beautiful-mermaid": "1.1.3",
-    "string-width": "9.0.0",
-    "ws": "8.23.2",
+    "@mathjax/src": "4.1.3",
     "@resvg/resvg-js": "2.6.2",
-    "sixel": "0.16.0",
+    "@xterm/headless": "6.0.0",
+    "beautiful-mermaid": "1.1.3",
     "node-pty": "1.2.0-beta.19",
-    "@xterm/headless": "6.0.0"
+    "sixel": "0.16.0",
+    "string-width": "9.0.0",
+    "ws": "8.23.2"
   },
   "devDependencies": {
     "prettier": "3.6.2"

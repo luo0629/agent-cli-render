@@ -1,11 +1,11 @@
 import { Headings } from './appearance.js';
 export async function graphics(cfg, preview = false) {
-  if (cfg.mermaid !== 'auto') return { reason: 'mermaid 配置不是 auto' };
+  if (cfg.mermaid !== 'auto' && !cfg.math && !cfg.imageRoot) return { reason: '未启用图形内容' };
   if (cfg.graphics === 'off') return { reason: 'graphics 已关闭' };
   if (!process.stdout.isTTY) return { reason: '输出不是交互终端' };
   try {
     const { detect, Pictures } = await import('./graphics.js');
-    const { cell, background, reason, protocol, passthrough } = await detect(
+    const { cell, background, foreground, reason, protocol, passthrough } = await detect(
       cfg.graphics,
       process.stdin,
       process.stdout,
@@ -20,6 +20,7 @@ export async function graphics(cfg, preview = false) {
       width: cfg.width,
       imageRoot: cfg.imageRoot,
       background,
+      foreground,
       protocol,
       passthrough,
     });

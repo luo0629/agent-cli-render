@@ -48,8 +48,9 @@ agent-render --native opencode -c           # 用原版查看原文
 - **怎么判断成功**：`graphics-test` 应显示彩色的「用户登录」流程图，含橙色菱形、红色错误分支、绿色成功节点；图下方的说明不应重叠。若是字符框，先确认没有重定向、且配置为 `mermaid: auto`。在已知支持 Sixel 的终端中可尝试 `agent-cli-render --graphics sixel graphics-test`，显示正常后再试 `agent-cli-render --graphics sixel`。强制模式跳过协商，假定每格 10×20 个像素，不支持的终端可能不显示图片。
 - **图形范围**：常用流程图（包括分支、回路、子图）、时序图、类图、ER 图、状态图、XY 图、简单饼图。无分支的长横向矩形链（`flowchart LR`）优先排成单行，宽度不足时先折行节点文字，再按可用宽度分排。每排都从左往右读，行尾的箭头连接到下一排开头。使用本地 SVG 排版和位图渲染，不执行 Mermaid 脚本或下载字体、图片。不是完整的 Mermaid.js；不支持的语法、过大或难以辨认的图走原有字符/源码路径。甘特图支持 `YYYY-MM-DD`、按天工期、单个 `after` 依赖和分组；思维导图支持缩进树。复杂日历等仍用文字表示。
 - **终端协议**：`auto` 在支持探测的终端优先使用明确应答的 Kitty Graphics，再尝试 Sixel。可在 Kitty、Ghostty 等终端用 `agent-cli-render --graphics kitty graphics-test` 试画。VS Code 和 SSH 不再一律跳过探测。tmux 默认只协商它自身的能力；若外层终端支持且 tmux 管理员已允许透传，可打开 `tmuxPassthrough`。多窗格、滚动历史与嵌套会话仍可能受终端限制。未实现 iTerm2 专用协议。
-- **公式与图片**：识别独占一行或独立成块的 `\[...\]`、`$$...$$` 和 `math` / `latex` 围栏，支持 `\boxed`、`\displaystyle`、上下标、求和、分数、平方根和部分希腊字母。无图形协议时使用 Unicode 字符排版，不展开宏。不支持的公式保留原文。仅当 `imageRoot` 配置为专用目录绝对路径时，才会读取独占一行的 `![示例](图.png)`；以该目录而非当前工作目录为根，拒绝越界、绝对路径和 URL。仅支持不超过 1 MiB、400 万像素、单边 4096 像素的 PNG。请勿将含敏感文件的目录用作图片目录。
-- **工作方式**：自动模式以终端实际应答为准。即使 Windows Terminal 继承了 `TERM=dumb`，仍会探测 Sixel 和单元格尺寸。只有明确声明 Sixel 的 Windows Terminal 缺少尺寸应答时才使用 10×20 默认值。没有可用协议应答或输出重定向时保留文字，`graphics-test` 和 `--check` 会显示具体原因。图形开启时通过系统伪终端（Windows ConPTY 或 Unix PTY）启动同一个官方界面，按完整 Mermaid 块预留行，镜像屏幕定位后再向外层终端写入对应图形协议。每次会话最多注册 64 张不同的图，在内存里保留最近使用的几张位图。会话文件保存原文；像素本身不能框选复制；使用 `diagramSource: "below"` 在下方附上可复制的源码，或用 `"only"` 单独显示源码。
+- **公式**：行内 `$...$`、`\(...\)` 和简单独立公式显示为可复制的文字，例如 `E = mc²`。将复杂公式独占一行或放在 `\[...\]`、`$$...$$` 或 `math` / `latex` 代码块内。支持图形时，分式、根式、求和、积分、矩阵和多行等式由本地 MathJax 排版，无需安装 LaTeX。无图形时使用单行文本。仅支持部分语法，不接受自定义宏；超出范围的公式保留原文。
+- **图片**：仅当 `imageRoot` 配置为专用目录绝对路径时，才会读取独占一行的 `![示例](图.png)`；以该目录而非当前工作目录为根，拒绝越界、绝对路径和 URL。仅支持不超过 1 MiB、400 万像素、单边 4096 像素的 PNG。请勿将含敏感文件的目录用作图片目录。
+- **工作方式**：自动模式以终端实际应答为准。即使 Windows Terminal 继承了 `TERM=dumb`，仍会探测 Sixel 和单元格尺寸。只有明确声明 Sixel 的 Windows Terminal 缺少尺寸应答时才使用 10×20 默认值。没有可用协议应答或输出重定向时保留文字，`graphics-test` 和 `--check` 会显示具体原因。图形开启时通过系统伪终端（Windows ConPTY 或 Unix PTY）启动同一个官方界面，为图形预留行，镜像屏幕定位后再向外层终端写入对应图形协议。每次会话最多注册 64 张不同的图，在内存里保留最近使用的几张位图。会话文件保存原文；像素本身不能框选复制；使用 `diagramSource: "below"` 在下方附上可复制的源码，或用 `"only"` 单独显示源码。
 - **已知边界**：窗口变窄时在原有行数内重绘可见部分，空间不足时改画紧凑字符图或截断的源码摘要，不会重新排布已经进入终端滚动历史的像素。极窄窗口、快速缩放、特殊输入法与终端主题仍需实机验证。`--graphics off` 可绕过伪终端；`--native` 完全绕过适配器。不会修改官方二进制。
 
 ## 从源码试用
@@ -69,7 +70,7 @@ node ./bin/agent-cli-render.js codex
 
 ### 安装和接入 Shell
 
-推荐直接使用 `npm install -g agent-cli-render` 安装；也可以在仓库根目录用 `npm pack --ignore-scripts` 打包，再运行 `npm install -g ./agent-cli-render-0.6.1.tgz`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex、Claude Code、OpenCode 或字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
+推荐直接使用 `npm install -g agent-cli-render` 安装；也可以在仓库根目录用 `npm pack --ignore-scripts` 打包，再运行 `npm install -g ./agent-cli-render-0.6.1.tgz`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex、Claude Code、OpenCode 或系统字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
 
 在交互式终端运行 `agent-render`（或 `agent-render setup`）。首次接入时会预选所有可用的 CLI；已有接入时则显示当前勾选状态。用 ↑↓ 或 j/k 移动，空格切换勾选，a 全选或取消全选可用项。确认 Shell 配置路径和待生效的改动后按 Enter 保存，按 Esc 取消。保留勾选的旧版接入会自动迁移；即使 CLI 已卸载，也能取消勾选来移除接入。
 
@@ -137,13 +138,13 @@ npm uninstall -g agent-cli-render
 | `width` | 0 自动读取窗口列数，或 24–500 固定列数 |
 | `margin` | 0–32，给 CLI 的缩进、边栏等预留的列数 |
 | `theme` | `auto` 自动适配终端背景，`dark` 或 `light` 固定主题 |
-| `scale` | 0.75–1.5，默认 1；缩放图表，不修改终端字体设置 |
+| `scale` | 0.75–1.5，默认 1；缩放图形，不修改终端字体设置 |
 | `headings` | 是否增强图形会话和交互预览里的 Markdown 标题 |
 | `diagramSource` | `hidden` 默认不附源码，`below` 图下附源码，`only` 只显示源码 |
 | `tmuxPassthrough` | 是否对自动探测和图形数据使用 tmux 透传，默认关闭 |
-| `math` | 是否绘制基础块级公式 |
+| `math` | 是否渲染行内和独立公式 |
 | `imageRoot` | 允许读取 PNG 的专用目录绝对路径，默认为空（禁用） |
-| `graphics` | `auto` 协商 Kitty / Sixel；`kitty` 或 `sixel` 强制按每格 10×20 像素绘制；`off` 关闭图形。只在 `mermaid` 为 `auto` 时生效 |
+| `graphics` | `auto` 协商 Kitty / Sixel；`kitty` 或 `sixel` 强制按每格 10×20 像素绘制；`off` 关闭图形，不影响文字公式 |
 | `mermaid` | `auto` 智能选择；`compact` 优先字符图；`native` 只调整流程方向和部分矩形节点换行；`off` 原样传给 CLI |
 | `nodeWidth` | 6–80，紧凑流程图节点文字最大显示列数 |
 | `tables` | `auto` 中文或过宽表格自适应；`grid` 优先网格；`stack` 每行一组字段；`off` 原样传递 |

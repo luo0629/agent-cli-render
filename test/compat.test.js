@@ -166,7 +166,7 @@ test('boxed display math survives arbitrary stream boundaries, with and without 
       assert.match(streamMatch(input, cfg), /~\w+\.00~/);
       assert.match(
         streamMatch(input, defaults),
-        /╭─[\s\S]+∑ₖ₌₁ⁿ k² = \(n\(n\+1\)\(2n\+1\)\)\/6[\s\S]+─╯/,
+        /^Formula:\n∑ₖ₌₁ⁿ k² = n\(n \+ 1\)\(2n \+ 1\) \/ 6\r?\nDone\.$/,
       );
       assert.equal(streamMatch(input, { ...cfg, math: false }), input);
     }
@@ -190,13 +190,14 @@ test('Codex screen rendering restores the original before a diff and never paint
   const write = (text) => new Promise((resolve) => term.write(text, resolve));
   const layer = codexScreen(defaults);
   await write(
-    `› user\r\n  \\[x^2\\]\r\n• Formula:\r\n \r\n  \\[\r\n  ${boxed}\r\n  \\]\r\n  > [!NOTE]\r\n  > hello\r\n› \\[x^2\\]`,
+    `› user\r\n  \\[x^2\\]\r\n• Formula: $E=mc^2$\r\n \r\n  \\[\r\n  ${boxed}\r\n  \\]\r\n  > [!NOTE]\r\n  > hello\r\n› \\[x^2\\]`,
   );
   const before = term.buffer.active;
   const row = (i) => before.getLine(i).translateToString(true);
   const original = Array.from({ length: 14 }, (_, i) => row(i));
   const cursor = [before.cursorX, before.cursorY];
   await write(layer.draw(term));
+  assert.equal(row(2), '• Formula: E = mc²');
   assert.match(row(5), /∑ₖ₌₁ⁿ k²/);
   assert.match(row(7), /提示 · NOTE/);
   assert.equal(row(1), original[1]);

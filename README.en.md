@@ -82,7 +82,7 @@ Tables align CJK, Latin, and emoji columns by true terminal width, and automatic
   <img src="docs/preview-en.png" width="780" alt="">
 </p>
 
-> Graphics mode supports common flowcharts, sequence, class, ER, state, XY, and simple pie diagrams. Simple dated Gantt charts, indented mind maps and basic display math also render inline. Unsupported syntax stays readable as text or source.
+> Graphics mode supports common flowcharts, sequence, class, ER, state, XY, and simple pie diagrams. It also supports simple Gantt charts and indented mind maps. Inline math stays selectable as `E = mc²`. Terminals with graphics can typeset display equations with fractions, sums and matrices.
 
 ## Common Commands
 
@@ -116,12 +116,12 @@ Run `agent-render config init` to create `~/.agent-cli-render/config.json` (or o
 | `graphics` | `auto` | `auto` (detect), `sixel` / `kitty` (force), `off` |
 | `diagramSource` | `hidden` | `below` adds copyable Mermaid source below diagrams; `only` shows source instead |
 | `tmuxPassthrough` | `false` | VS Code, SSH and tmux are probed by default. Only enable passthrough if tmux allows it |
-| `math` | `true` | Basic display math in `\[...\]`, `$$...$$`, `math` or `latex` fences, with character output on text terminals |
+| `math` | `true` | `$...$`, `\(...\)`, `$$...$$`, `\[...\]`, and `math` / `latex` fences. Falls back to text without graphics |
 | `imageRoot` | `""` | Disabled by default. An absolute directory enables relative PNG links inside that directory only. No network requests |
 | `theme` | `auto` | `auto` (match terminal), `dark`, `light` |
-| `scale` | `1` | `0.75`–`1.5`, diagrams only |
+| `scale` | `1` | `0.75`–`1.5`, graphics only |
 | `tables` | `auto` | `auto`, `grid`, `stack`, `off` |
-| `mermaid` | `auto` | `auto` (enables graphics), `compact`, `native`, `off` |
+| `mermaid` | `auto` | `auto`, `compact`, `native`, `off` |
 | `headings` / `alerts` | `true` | Set either to `false` to disable |
 
 ## How It Works
