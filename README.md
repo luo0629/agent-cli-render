@@ -53,6 +53,14 @@ agent-render
 
 如果只看到文字，退出会话后运行 `agent-render graphics-test`，检查终端能否显示图片。
 
+### 更新到最新版
+
+```sh
+npm install -g agent-cli-render@latest
+```
+
+更新后重启正在使用的 CLI 即可，无需重新接入。
+
 ### 临时启动、恢复与卸载
 
 不想修改 Shell 配置时，可直接临时启动：

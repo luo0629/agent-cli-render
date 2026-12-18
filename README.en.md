@@ -53,6 +53,14 @@ Reopen your terminal and run `codex`, `claude`, or `opencode` directly. Try aski
 
 If you only see text, exit the session and run `agent-render graphics-test` to check whether your terminal can display images.
 
+### Update to the latest version
+
+```sh
+npm install -g agent-cli-render@latest
+```
+
+Restart any running CLI sessions. You don't need to repeat setup.
+
 ### Run once, restore, or uninstall
 
 Run a single session without editing your shell profile:
