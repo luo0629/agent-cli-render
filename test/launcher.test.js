@@ -24,17 +24,45 @@ test('interactive options, attached values, literal prompts and subcommand optio
   );
 });
 
-test('local policies, unknown options and non-UI commands stay native, even behind global options', () => {
+test('Codex private bridge consumes only its own no-daemon switch', () => {
+  const yolo = '--dangerously-bypass-approvals-and-sandbox';
+  for (const flags of [[yolo], ['--yolo'], ['-a', 'never'], [], ['resume', '--last']]) {
+    const args = Object.freeze(['--no-daemon', ...flags]);
+    const plan = route(args);
+    assert.equal(plan.enhanced, true);
+    assert.deepEqual(plan.backend, []);
+    assert.deepEqual(plan.args, flags);
+  }
+  assert.deepEqual(route([yolo, '--no-daemon']).args, [yolo]);
+  assert.deepEqual(route(['--no-daemon', '--', '--no-daemon']).args, ['--', '--no-daemon']);
+  assert.deepEqual(route(['-m=--no-daemon']).args, ['-m=--no-daemon']);
+});
+
+test('local and future interactive options keep every argument on the terminal path', () => {
   for (const args of [
     ['--remote', 'ws://example.invalid'],
-    ['--new-option'],
-    ['--no-daemon'],
+    ['--new-option', 'value', 'prompt'],
+    ['--no-daemon', '--no-daemon'],
     ['-sworkspace-write'],
-    ['--yolo'],
     ['--full-auto'],
     ['--add-dir', 'x'],
     ['-c', 'sandbox_mode="read-only"'],
     ['--profile=dev'],
+    ['--no-daemon', '-p', 'dev', 'resume', '--last'],
+    ['--cloud', '--env', 'work'],
+    ['--worktree'],
+    ['--oss', '--local-provider', 'ollama'],
+  ]) {
+    assert.deepEqual(route(Object.freeze(args)), { enhanced: true, terminal: true, args });
+  }
+});
+
+test('non-UI commands stay native, even behind global options', () => {
+  for (const args of [
+    ['--no-daemon', 'exec'],
+    ['--profile', 'dev', 'login'],
+    ['--yolo', '--help'],
+    ['--sandbox=read-only', 'exec'],
     ['-m', 'gpt', 'exec'],
     ['-Crepo', 'review'],
     ['--search', 'e'],
@@ -42,7 +70,6 @@ test('local policies, unknown options and non-UI commands stay native, even behi
     ['-m'],
     ['-m', '--help'],
     ['--search', 'future-command'],
-    ['-a', 'never'],
     ['--', 'exec', 'foo'],
   ])
     assert.equal(route(Object.freeze(args), ['future-command']).enhanced, false, args.join(' '));

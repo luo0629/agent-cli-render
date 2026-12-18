@@ -244,13 +244,13 @@ export function frameParts(data, pictures, rows, tail = '', alternate = false) {
   if (start < data.length) parts.push(data.slice(start));
   return parts;
 }
-export function startTerminal(exe, args, env, pictures) {
+export function startTerminal(exe, args, env, pictures, screen) {
   const input = process.stdin,
     output = process.stdout;
   const cols = output.columns,
     rows = output.rows;
   const term = new xterm.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true });
-  const overlay = new Overlay(pictures);
+  const overlay = screen ?? new Overlay(pictures);
   const handle = new EventEmitter();
   // The system ConPTY can lose blank cells following double-width glyphs
   // during differential scrolling. The bundled DLL preserves native VT.
@@ -287,7 +287,7 @@ export function startTerminal(exe, args, env, pictures) {
     input.pause();
     input.setRawMode(!!raw);
     process.off('exit', cleanup);
-    const clear = overlay.release();
+    const clear = overlay.release?.();
     if (clear) writeFrame(output, clear);
     term.dispose();
   }
@@ -317,10 +317,15 @@ export function startTerminal(exe, args, env, pictures) {
     }, 120);
   }
   function schedule() {
-    if (ended || pending || timer || !pictures.byId.size) return;
+    if (ended || pending || timer || (!screen && !pictures.byId.size)) return;
     timer = setTimeout(() => {
       timer = null;
       if (ended || pending || frames.tail) return;
+      if (screen) {
+        const layer = screen.draw(term);
+        if (layer) writeFrame(output, begin + layer + end);
+        return;
+      }
       const layer = overlay.draw(term, dirty);
       dirty = false;
       if (layer) {
@@ -334,6 +339,7 @@ export function startTerminal(exe, args, env, pictures) {
       h = output.rows;
     if (!w || !h || ended) return;
     dirty = true;
+    screen?.reset();
     term.resize(w, h);
     child.resize(w, h);
     schedule();
@@ -348,7 +354,7 @@ export function startTerminal(exe, args, env, pictures) {
   function enqueue(data) {
     if (ended || !data) return;
     const synchronized = data.startsWith(begin) && data.endsWith(end);
-    const parts = pictures.byId.size
+    const parts = pictures?.byId.size
       ? frameParts(data, pictures, term.rows, tail, term.buffer.active.type === 'alternate')
       : [data];
     tail = (tail + data).slice(-100).split('\n').at(-1);
@@ -357,6 +363,20 @@ export function startTerminal(exe, args, env, pictures) {
       term.write(part, () => {
         pending--;
         if (ended) return;
+        if (screen) {
+          // Restore the original cells before Codex applies its incremental diff.
+          clearTimeout(timer);
+          timer = null;
+          const restore = screen.before();
+          if (synchronized) {
+            const layer = screen.draw(term);
+            writeFrame(output, begin + restore + part.slice(begin.length, -end.length) + layer + end);
+          } else {
+            writeFrame(output, restore + part);
+            schedule();
+          }
+          return;
+        }
         if (/\x1b\[(?:[02]?J|\?1049[hl])/.test(part)) dirty = true;
         else if (dirty !== true && part.includes('~')) {
           const ids = [...part.matchAll(/~([\da-f]{10})\.\d\d~/g)].map((m) => m[1]);

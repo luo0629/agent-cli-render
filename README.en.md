@@ -63,6 +63,8 @@ agent-render claude
 agent-render opencode
 ```
 
+Codex also renders with launch options. If a launcher skips your shell profile, replace `codex` with `agent-render codex` and keep your arguments. Local-only options use text overlays for complete blocks that fit the original rows.
+
 OpenCode renders both new replies and resumed history while keeping the original Markdown in the session. If `opencode` isn't found, set `AGENT_CLI_RENDER_OPENCODE_BIN` to the absolute path of its native executable, not a launcher script.
 
 Restore the original commands or uninstall (your shell profile is backed up before any edits):
@@ -114,7 +116,7 @@ Run `agent-render config init` to create `~/.agent-cli-render/config.json` (or o
 | `graphics` | `auto` | `auto` (detect), `sixel` / `kitty` (force), `off` |
 | `diagramSource` | `hidden` | `below` adds copyable Mermaid source below diagrams; `only` shows source instead |
 | `tmuxPassthrough` | `false` | VS Code, SSH and tmux are probed by default. Only enable passthrough if tmux allows it |
-| `math` | `true` | Basic display formulas in `$$...$$` or `math` fences in graphics mode |
+| `math` | `true` | Basic display math in `\[...\]`, `$$...$$`, `math` or `latex` fences, with character output on text terminals |
 | `imageRoot` | `""` | Disabled by default. An absolute directory enables relative PNG links inside that directory only. No network requests |
 | `theme` | `auto` | `auto` (match terminal), `dark`, `light` |
 | `scale` | `1` | `0.75`–`1.5`, diagrams only |

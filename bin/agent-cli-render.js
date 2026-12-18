@@ -31,7 +31,7 @@ const help = `agent-cli-render ${pkgVersion}  •  Codex CLI / Claude Code / Ope
   agent-cli-render enable | disable | status [codex | claude | opencode | --all] [--profile-file <.ps1|.bashrc|.zshrc>]
   agent-cli-render --check [codex | claude | opencode] [参数...]              检查本机环境和交互启动方式
   agent-cli-render --native [codex | claude | opencode] [参数...]                   强制使用原版
-启用后 codex、claude 和 opencode 的参数由官方 CLI 解释；无法通过增强模式等价执行时原样交给原版。`;
+Codex 交互启动支持消息增强或终端字符增强；帮助、版本查询和非交互命令保留原输出。`;
 const cleanInput = (input) => input.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
 async function main(args) {
   const setup = args[0] === 'setup';

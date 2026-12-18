@@ -48,7 +48,7 @@ agent-render --native opencode -c           # 用原版查看原文
 - **怎么判断成功**：`graphics-test` 应显示彩色的「用户登录」流程图，含橙色菱形、红色错误分支、绿色成功节点；图下方的说明不应重叠。若是字符框，先确认没有重定向、且配置为 `mermaid: auto`。在已知支持 Sixel 的终端中可尝试 `agent-cli-render --graphics sixel graphics-test`，显示正常后再试 `agent-cli-render --graphics sixel`。强制模式跳过协商，假定每格 10×20 个像素，不支持的终端可能不显示图片。
 - **图形范围**：常用流程图（包括分支、回路、子图）、时序图、类图、ER 图、状态图、XY 图、简单饼图。无分支的长横向矩形链（`flowchart LR`）优先排成单行，宽度不足时先折行节点文字，再按可用宽度分排。每排都从左往右读，行尾的箭头连接到下一排开头。使用本地 SVG 排版和位图渲染，不执行 Mermaid 脚本或下载字体、图片。不是完整的 Mermaid.js；不支持的语法、过大或难以辨认的图走原有字符/源码路径。甘特图支持 `YYYY-MM-DD`、按天工期、单个 `after` 依赖和分组；思维导图支持缩进树。复杂日历等仍用文字表示。
 - **终端协议**：`auto` 在支持探测的终端优先使用明确应答的 Kitty Graphics，再尝试 Sixel。可在 Kitty、Ghostty 等终端用 `agent-cli-render --graphics kitty graphics-test` 试画。VS Code 和 SSH 不再一律跳过探测。tmux 默认只协商它自身的能力；若外层终端支持且 tmux 管理员已允许透传，可打开 `tmuxPassthrough`。多窗格、滚动历史与嵌套会话仍可能受终端限制。未实现 iTerm2 专用协议。
-- **公式与图片**：图形模式识别独占一行或独立成块的 `$$...$$` 和 `math` / `latex` 围栏，支持上下标、分数、平方根和部分希腊字母，不展开宏。不支持的公式保留原文。仅当 `imageRoot` 配置为专用目录绝对路径时，才会读取独占一行的 `![示例](图.png)`；以该目录而非当前工作目录为根，拒绝越界、绝对路径和 URL。仅支持不超过 1 MiB、400 万像素、单边 4096 像素的 PNG。请勿将含敏感文件的目录用作图片目录。
+- **公式与图片**：识别独占一行或独立成块的 `\[...\]`、`$$...$$` 和 `math` / `latex` 围栏，支持 `\boxed`、`\displaystyle`、上下标、求和、分数、平方根和部分希腊字母。无图形协议时使用 Unicode 字符排版，不展开宏。不支持的公式保留原文。仅当 `imageRoot` 配置为专用目录绝对路径时，才会读取独占一行的 `![示例](图.png)`；以该目录而非当前工作目录为根，拒绝越界、绝对路径和 URL。仅支持不超过 1 MiB、400 万像素、单边 4096 像素的 PNG。请勿将含敏感文件的目录用作图片目录。
 - **工作方式**：自动模式以终端实际应答为准。即使 Windows Terminal 继承了 `TERM=dumb`，仍会探测 Sixel 和单元格尺寸。只有明确声明 Sixel 的 Windows Terminal 缺少尺寸应答时才使用 10×20 默认值。没有可用协议应答或输出重定向时保留文字，`graphics-test` 和 `--check` 会显示具体原因。图形开启时通过系统伪终端（Windows ConPTY 或 Unix PTY）启动同一个官方界面，按完整 Mermaid 块预留行，镜像屏幕定位后再向外层终端写入对应图形协议。每次会话最多注册 64 张不同的图，在内存里保留最近使用的几张位图。会话文件保存原文；像素本身不能框选复制；使用 `diagramSource: "below"` 在下方附上可复制的源码，或用 `"only"` 单独显示源码。
 - **已知边界**：窗口变窄时在原有行数内重绘可见部分，空间不足时改画紧凑字符图或截断的源码摘要，不会重新排布已经进入终端滚动历史的像素。极窄窗口、快速缩放、特殊输入法与终端主题仍需实机验证。`--graphics off` 可绕过伪终端；`--native` 完全绕过适配器。不会修改官方二进制。
 
@@ -69,7 +69,7 @@ node ./bin/agent-cli-render.js codex
 
 ### 安装和接入 Shell
 
-推荐直接使用 `npm install -g agent-cli-render` 安装；也可以在仓库根目录用 `npm pack --ignore-scripts` 打包，再运行 `npm install -g ./agent-cli-render-0.6.0.tgz`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex、Claude Code、OpenCode 或字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
+推荐直接使用 `npm install -g agent-cli-render` 安装；也可以在仓库根目录用 `npm pack --ignore-scripts` 打包，再运行 `npm install -g ./agent-cli-render-0.6.1.tgz`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex、Claude Code、OpenCode 或字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
 
 在交互式终端运行 `agent-render`（或 `agent-render setup`）。首次接入时会预选所有可用的 CLI；已有接入时则显示当前勾选状态。用 ↑↓ 或 j/k 移动，空格切换勾选，a 全选或取消全选可用项。确认 Shell 配置路径和待生效的改动后按 Enter 保存，按 Esc 取消。保留勾选的旧版接入会自动迁移；即使 CLI 已卸载，也能取消勾选来移除接入。
 
@@ -154,11 +154,11 @@ npm uninstall -g agent-cli-render
 
 ## Codex 工作方式与边界
 
-1. 启动官方 `codex --remote` 作为唯一可见的终端界面；后台运行同一官方程序的 `app-server --stdio`。本地连接只绑定 `127.0.0.1` 临时端口，每次生成新的连接凭据，且只接入一个客户端。
+1. 消息增强模式启动官方 `codex --remote` 作为唯一可见的终端界面；后台运行同一官方程序的 `app-server --stdio`。本地连接只绑定 `127.0.0.1` 临时端口，每次生成新的连接凭据，且只接入一个客户端。
 2. `src/protocol.js` 仅处理从 App Server 发往界面的助手消息副本。使用者输入、执行命令、审批和工具事件不做渲染变换。适配器在内存中接触当前会话数据，不记录正文，不发送给其他服务。Codex 本身照常使用模型和保存会话。界面内复制到的内容可能是转换后的版本，查看原文请用 `agent-cli-render --native resume --last`。
 3. `agent-cli-render enable` 后，`codex` 不解析渲染器的管理参数。`-m`、`-C`、`-i`、`--search`、`--no-alt-screen`、兼容的 `-c`、`--enable`、`--disable`、`resume` 和 `fork` 可进入增强模式，支持分离值、短选项附值、长选项等号及 `--` 分隔符。PowerShell 中要把 `--` 当作字面参数传给函数，请写成 `'--'`。不通过拼接字符串重新执行命令。
-4. 非交互调用、子命令（如 `exec`、`login`）、帮助和未知参数交由官方程序解析。`--remote` 不能等价处理的参数（包括 `-s`、`--add-dir`、`-p`、`--no-daemon`、`--yolo` 等）也保留原命令，**不启用增强**。例如某版 Codex 不接受 `--full-auto` 时会显示该版本原有的错误，不会擅自换成其他权限设置。设置 `AGENT_CLI_RENDER_DEBUG=1` 可查看交互调用切回原版的原因；管道不写入额外诊断。
-5. `agent-cli-render --check` 输出 CLI 路径、版本、安装来源、远程界面和 stdio 参数检查结果、字体、终端探测结果。启动前通过帮助文本检查 `--remote`、`--remote-auth-token-env` 和 `app-server --stdio`（或 `--listen stdio://`），不兼容则启动原版。这不是对全部 JSON-RPC 事件的保证；会话建立后不会静默重试或重复提交提示词。遇到异常可用 `agent-cli-render --native resume --last` 对照。
+4. Codex 的交互参数不再触发原版回退。`--no-daemon` 使用本次会话独占的本地 `app-server --stdio`，不连接共享守护进程，也不把这个与 `--remote` 互斥的开关传给界面。审批和沙箱参数不会由渲染器自动添加。指定 `--profile`、`--sandbox`、`--add-dir`、`--worktree`、自定义 `--remote` 或未知选项时，以原始参数启动 Codex，在伪终端上增强显示。此模式仅对可识别、完整且能放入原行数的可见块做字符排版，不能恢复已被 Codex 截断的内容或显示图片。参数是否合法仍由 Codex 判断。帮助、版本、非交互命令和管道保留官方行为。
+5. 在 `agent-render --check codex` 后附加实际启动参数，检查 `Interactive route`。`enhanced (bridge)` 表示消息增强，`enhanced (terminal)` 表示终端字符增强。没有兼容的消息接口时也使用终端增强。这不是对全部 JSON-RPC 事件的保证；会话建立后不会静默重试或重复提交提示词。遇到异常可用 `agent-cli-render --native resume --last` 对照。
 
 ## 开发、测试与打包
 

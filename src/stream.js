@@ -1,3 +1,4 @@
+import { textFormula } from './formula.js';
 import { table, divider, cells, alertStart, alertBlock } from './markdown.js';
 import { diagram } from './diagrams.js';
 import { defaults, available } from './config.js';
@@ -26,6 +27,9 @@ export class MarkdownStream {
   pendingSource() {
     return (this.block?.raw ?? '') + this.tail;
   }
+  math(source, w) {
+    return this.cfg.picture?.(source, w, 'math') || textFormula(source, w);
+  }
   finish() {
     const b = this.block;
     if (!b) return '';
@@ -40,7 +44,7 @@ export class MarkdownStream {
       if (b.kind === 'alert') return formatted(alertBlock(body, w));
       if ((b.kind === 'mermaid' || b.kind === 'math') && b.closed) {
         const source = body.slice(body.indexOf('\n') + 1, body.lastIndexOf('\n')).replace(/\r$/, '');
-        if (b.kind === 'math') return formatted(this.cfg.picture(source, w, 'math') || body);
+        if (b.kind === 'math') return formatted(this.math(source, w) || body);
         return formatted(diagram(source, w, this.cfg, body));
       }
     } catch {
@@ -55,10 +59,9 @@ export class MarkdownStream {
     if (b) {
       if (b.mark) {
         const end = closer.exec(s);
-        b.closed =
-          b.mark === '$$'
-            ? s.trim() === '$$'
-            : end && end[1][0] === b.mark[0] && end[1].length >= b.mark.length;
+        b.closed = b.close
+          ? s.trim() === b.close
+          : end && end[1][0] === b.mark[0] && end[1].length >= b.mark.length;
         if (b.kind === 'literal') {
           if (b.closed) this.block = null;
           return raw;
@@ -66,7 +69,7 @@ export class MarkdownStream {
         b.raw += raw;
         if (b.closed) return this.finish();
         if (b.raw.length > maxBlock) {
-          this.block = { kind: 'literal', mark: b.mark, raw: '' };
+          this.block = { kind: 'literal', mark: b.mark, close: b.close, raw: '' };
           return b.raw;
         }
         return '';
@@ -97,7 +100,7 @@ export class MarkdownStream {
     this.paragraph = false;
     if (start) {
       const render = this.cfg.mermaid !== 'off' && /^mermaid$/i.test(start[2].trim());
-      const math = this.cfg.picture && this.cfg.math && /^(math|latex)$/i.test(start[2].trim());
+      const math = this.cfg.math && /^(math|latex)$/i.test(start[2].trim());
       this.block = {
         kind: render ? 'mermaid' : math ? 'math' : 'literal',
         mark: start[1],
@@ -105,26 +108,21 @@ export class MarkdownStream {
       };
       return prefix + (render || math ? '' : raw);
     }
-    if (this.cfg.picture) {
-      const line = s.trim();
-      if (this.cfg.math && line === '$$') {
-        this.block = { kind: 'math', mark: '$$', raw };
-        return prefix;
+    const line = s.trim();
+    if (this.cfg.math && (line === '$$' || line === '\\[')) {
+      this.block = { kind: 'math', mark: line, close: line === '$$' ? '$$' : '\\]', raw };
+      return prefix;
+    }
+    const expr = this.cfg.math && (/^\$\$(.+)\$\$$/.exec(line) || /^\\\[(.+)\\\]$/.exec(line));
+    if (expr || (this.cfg.picture && this.cfg.imageRoot && line.startsWith('!['))) {
+      try {
+        const w = available(this.cfg, this.columns());
+        const image = expr ? this.math(expr[1], w) : this.cfg.picture(line, w, 'image');
+        if (image) return prefix + this.formatBlock(image, s) + raw.slice(s.length);
+      } catch {
+        /* Keep original markup if rasterization fails. */
       }
-      const expr = this.cfg.math && /^\$\$(.+)\$\$$/.exec(line);
-      if (expr || (this.cfg.imageRoot && line.startsWith('!['))) {
-        try {
-          const image = this.cfg.picture(
-            expr ? expr[1] : line,
-            available(this.cfg, this.columns()),
-            expr ? 'math' : 'image',
-          );
-          if (image) return prefix + this.formatBlock(image, s) + raw.slice(s.length);
-        } catch {
-          /* Keep original markup if rasterization fails. */
-        }
-        return prefix + raw;
-      }
+      return prefix + raw;
     }
     if (this.cfg.heading) {
       const title = /^ {0,3}(#{1,6})[ \t]+(.+)$/.exec(s);
@@ -171,11 +169,8 @@ export class MarkdownStream {
       }
       if (
         !this.block &&
-        !(
-          this.cfg.picture &&
-          ((this.cfg.math && /^ {0,3}\$($|\$)/.test(raw)) ||
-            (this.cfg.imageRoot && /^ {0,3}!($|\[)/.test(raw)))
-        ) &&
+        !(this.cfg.math && /^ {0,3}(?:\$(?:$|\$)|\\(?:$|\[))/.test(raw)) &&
+        !(this.cfg.picture && this.cfg.imageRoot && /^ {0,3}!($|\[)/.test(raw)) &&
         !(this.cfg.heading && /^ {0,3}#{1,6}(?:[ \t]|$)/.test(raw)) &&
         !/^ {0,3}(?:[`~>|]|\s*$)/.test(raw) &&
         (this.paragraph ||
@@ -189,7 +184,7 @@ export class MarkdownStream {
       } else if (raw.length > maxBlock) {
         if (this.block?.mark) {
           out += this.block.raw;
-          this.block = { kind: 'literal', raw: '', mark: this.block.mark };
+          this.block = { kind: 'literal', raw: '', mark: this.block.mark, close: this.block.close };
         } else out += this.finish();
         this.inLine = true;
         out += raw;

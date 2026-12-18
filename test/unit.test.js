@@ -213,12 +213,12 @@ test('PowerShell markers idempotent, BOM, UTF16, line endings and unrelated edit
     assert.throws(() => manageProfile('disable', p));
   }
 });
-test('do not route command execution, config flags or non-UI requests through the bridge', () => {
+test('keep non-UI requests out of interactive rendering', () => {
   for (const args of [
     ['exec', 'help'],
     ['--version'],
-    ['--remote', 'ws://localhost:1234'],
-    ['-s', 'read-only'],
+    ['--remote', 'ws://localhost:1234', 'exec'],
+    ['-s', 'read-only', 'exec'],
     ['login'],
   ])
     assert.equal(interactive(args), false);

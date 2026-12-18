@@ -15,6 +15,7 @@ import { compactRows, Overlay } from '../src/terminal.js';
 import { render, MarkdownStream } from '../src/stream.js';
 import { width } from '../src/cells.js';
 import { vector } from '../src/art.js';
+import { codexScreen } from '../src/codex-screen.js';
 import { formula } from '../src/formula.js';
 import { appearance } from '../src/appearance.js';
 import { localImage } from '../src/images.js';
@@ -147,6 +148,67 @@ test('display math is bounded, stream-safe and never expands macros or rewrites 
   for (const text of ['$$\\input{file}$$', '$$\nx', '```js\n$$x$$\n```', '$$a^$$', '$$\\href{a}{b}$$'])
     assert.equal(streamMatch(text, cfg), text);
   assert.equal(formula('{'.repeat(500), appearance()), undefined);
+});
+
+const boxed = String.raw`\boxed{\displaystyle \sum_{k=1}^{n} k^2 = \frac{n(n+1)(2n+1)}{6}}`;
+test('boxed display math survives arbitrary stream boundaries, with and without graphics', () => {
+  const inputs = [
+    `\\[${boxed}\\]`,
+    `\\[\r\n${boxed}\r\n\\]`,
+    `$$${boxed}$$`,
+    '```latex\n' + boxed + '\n```',
+  ];
+  for (const protocol of ['sixel', 'kitty']) {
+    const pictures = new Pictures(wtCell, screen, { protocol });
+    const cfg = { ...defaults, picture: pictures.picture };
+    for (const sample of inputs) {
+      const input = 'Formula:\n' + sample + '\nDone.';
+      assert.match(streamMatch(input, cfg), /~\w+\.00~/);
+      assert.match(
+        streamMatch(input, defaults),
+        /╭─[\s\S]+∑ₖ₌₁ⁿ k² = \(n\(n\+1\)\(2n\+1\)\)\/6[\s\S]+─╯/,
+      );
+      assert.equal(streamMatch(input, { ...cfg, math: false }), input);
+    }
+    const [item] = pictures.byId.values();
+    assert.match(item.v.svg, /<rect/);
+    assert.ok(pictures.band(item, 80, 0, item.rows).length > 100);
+  }
+  for (const src of [
+    '\\[\nx\n$$',
+    '\\[\\input{file}\\]',
+    '```js\n\\[x\\]\n```',
+    '$$\\boxed{}$$',
+    '\\[x\\] trailing',
+    '\\[\n' + 'a'.repeat(33000) + '\n\\]',
+  ])
+    assert.equal(render(src), src);
+});
+
+test('Codex screen rendering restores the original before a diff and never paints the prompt', async () => {
+  const term = new xterm.Terminal({ rows: 14, cols: 96, allowProposedApi: true });
+  const write = (text) => new Promise((resolve) => term.write(text, resolve));
+  const layer = codexScreen(defaults);
+  await write(
+    `› user\r\n  \\[x^2\\]\r\n• Formula:\r\n \r\n  \\[\r\n  ${boxed}\r\n  \\]\r\n  > [!NOTE]\r\n  > hello\r\n› \\[x^2\\]`,
+  );
+  const before = term.buffer.active;
+  const row = (i) => before.getLine(i).translateToString(true);
+  const original = Array.from({ length: 14 }, (_, i) => row(i));
+  const cursor = [before.cursorX, before.cursorY];
+  await write(layer.draw(term));
+  assert.match(row(5), /∑ₖ₌₁ⁿ k²/);
+  assert.match(row(7), /提示 · NOTE/);
+  assert.equal(row(1), original[1]);
+  assert.equal(row(9), original[9]);
+  assert.deepEqual([before.cursorX, before.cursorY], cursor);
+  await write(layer.before());
+  assert.deepEqual(
+    Array.from({ length: 14 }, (_, i) => row(i)),
+    original,
+  );
+  assert.equal(layer.before(), '');
+  term.dispose();
 });
 
 test('only opt-in PNGs inside imageRoot can render; external URLs, traversal and links stay literal', (t) => {

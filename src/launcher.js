@@ -62,8 +62,8 @@ export function locateCodex(
 }
 export const findCodex = (...args) => locateCodex(...args).exe;
 
-// This is a routing decision, NOT an argv rewrite. Native invocations retain
-// their launcher (including npm's update metadata), argv, stdio and exit status.
+// Only consume --no-daemon when the bridge owns a private stdio server. A
+// terminal-only session always gets the original argv, including literal prompts.
 const commands = new Set(
   'agents exec e review login logout mcp plugin app-server remote-control app completion update doctor sandbox debug queue archive delete migrate-rollouts migrate-nfs-db unarchive exec-server features help'.split(
     ' ',
@@ -76,18 +76,36 @@ const values = new Map(
     '-i': '--image',
     '-a': '--ask-for-approval',
     '-c': '--config',
+    '-s': '--sandbox',
+    '-p': '--profile',
   }),
 );
-const longValues = new Set([...values.values(), '--enable', '--disable']);
-const switches = new Set(['--no-alt-screen', '--search', '--strict-config']);
+const localValues = new Set([
+  '--profile',
+  '--sandbox',
+  '--add-dir',
+  '--remote',
+  '--remote-auth-token-env',
+  '--env',
+  '--local-provider',
+]);
+const longValues = new Set([...values.values(), ...localValues, '--enable', '--disable']);
+const switches = new Set([
+  '--no-alt-screen',
+  '--search',
+  '--strict-config',
+  '--dangerously-bypass-approvals-and-sandbox',
+  '--yolo',
+]);
 const resumeFlags = new Set(['--last', '--all', '--include-non-interactive']);
 const passthrough = { enhanced: false };
-const localOnly = { enhanced: false, reason: '该调用需要官方本地启动方式，参数原样交给 Codex' };
 export function route(args, extraCommands = []) {
   let command,
     literal = false,
     positional = 0;
   const backend = [];
+  let terminal = false,
+    noDaemon = -1;
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
     if (!literal && token === '--') {
@@ -96,6 +114,11 @@ export function route(args, extraCommands = []) {
     }
     if (!literal && token.startsWith('-')) {
       if (['--help', '-h', '--version', '-V'].includes(token)) return passthrough;
+      if (token === '--no-daemon') {
+        if (noDaemon !== -1) terminal = true; // let Codex validate duplicates
+        noDaemon = i;
+        continue;
+      }
       if (switches.has(token)) {
         if (token === '--strict-config') backend.push(token);
         continue;
@@ -108,7 +131,11 @@ export function route(args, extraCommands = []) {
         continue;
       const short = values.get(token.slice(0, 2));
       const name = short || token.split('=', 1)[0];
-      if (!longValues.has(name)) return localOnly;
+      if (!longValues.has(name)) {
+        // Unknown or local-only switches still receive display enhancements.
+        terminal = true;
+        continue;
+      }
       const attached = short ? token.length > 2 : token.includes('=');
       const value = attached
         ? short
@@ -119,11 +146,11 @@ export function route(args, extraCommands = []) {
       // Remote Codex filters local-only config keys; never discard them or
       // silently change the effective sandbox, approvals, provider or profile.
       if (
-        name === '--config' &&
-        !/^(model|model_reasoning_effort|model_verbosity|personality|web_search)=/.test(value)
+        localValues.has(name) ||
+        (name === '--config' &&
+          !/^(model|model_reasoning_effort|model_verbosity|personality|web_search)=/.test(value))
       )
-        return localOnly;
-      if (name === '--ask-for-approval' && value !== 'on-request') return localOnly;
+        terminal = true;
       if (['--enable', '--disable', '--config'].includes(name)) backend.push(name, value);
       continue;
     }
@@ -134,9 +161,11 @@ export function route(args, extraCommands = []) {
       }
       if (commands.has(token) || extraCommands.includes(token)) return passthrough;
     }
-    if (++positional > (command ? 2 : 1)) return passthrough;
+    if (++positional > (command ? 2 : 1) && !terminal) return passthrough;
   }
-  return { enhanced: true, backend };
+  if (terminal) return { enhanced: true, terminal: true, args };
+  const ui = noDaemon < 0 ? args : args.filter((_, i) => i !== noDaemon);
+  return { enhanced: true, backend, args: ui };
 }
 export const interactive = (args) => route(args).enhanced;
 function inspect(exe, args) {

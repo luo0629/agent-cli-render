@@ -63,6 +63,8 @@ agent-render claude
 agent-render opencode
 ```
 
+Codex 带启动参数也可渲染。若启动器不加载 Shell 配置，把启动命令中的 `codex` 换成 `agent-render codex`，后面的参数照旧。部分本地专用参数使用终端字符增强，仅处理能放入原有行数的完整内容。
+
 OpenCode 的新回复和恢复的历史消息都能渲染，保存在会话里的仍是原始 Markdown。若找不到 `opencode`，可将 `AGENT_CLI_RENDER_OPENCODE_BIN` 设为原生可执行文件的绝对路径（不是启动脚本）。
 
 取消接入或卸载（接入时会自动备份 Shell 配置）：
@@ -114,7 +116,7 @@ npm uninstall -g agent-cli-render  # 卸载
 | `graphics` | `auto` | `auto` 自动检测、`sixel` / `kitty` 强制协议、`off` 关闭 |
 | `diagramSource` | `hidden` | `below` 在图下附可复制的 Mermaid 源码，`only` 只显示源码 |
 | `tmuxPassthrough` | `false` | VS Code、SSH、tmux 默认探测；仅在 tmux 已允许透传时开启此项 |
-| `math` | `true` | 图形模式下显示 `$$...$$` / `math` 围栏中的基础公式 |
+| `math` | `true` | 显示 `\[...\]`、`$$...$$` 或 `math` / `latex` 围栏中的基础公式，不支持图片时使用字符排版 |
 | `imageRoot` | `""` | 默认不读图片。填入专用目录绝对路径后，仅显示目录内的相对路径 PNG，不联网 |
 | `theme` | `auto` | `auto` 跟随终端背景，或固定 `dark` / `light` |
 | `scale` | `1` | `0.75`–`1.5`，仅缩放图表，不改变终端字体 |

@@ -162,6 +162,7 @@ enabled = false
             return;
           }
           if (!s.includes('END-DEMO') || (!stage && !s.includes('for shortcuts'))) return;
+          if (label === 'local-screen' && !s.includes('∑')) return;
           if (!graphics) return finish(false);
           if (!vt.includes(label === 'kitty' ? '\x1b_Ga=T' : '\x1bP0;1;q')) return;
           if (stage === 0) {
@@ -225,7 +226,9 @@ enabled = false
   try {
     console.log(`Isolated fixture: ${home}`);
     const exe = run(['--check']).split(/\r?\n/)[0];
-    assert.match(run(['--check', '-s', 'workspace-write']), /Interactive route: native/);
+    assert.match(run(['--check', '-s', 'workspace-write']), /Interactive route: enhanced \(terminal\)/);
+    const launch = ['--dangerously-bypass-approvals-and-sandbox', '--no-daemon'];
+    assert.match(run(['--check', 'codex', ...launch]), /Interactive route: enhanced \(bridge\)/);
     assert.match(run(['--check', '-m', 'gpt-5', 'resume', '--last']), /Interactive route: enhanced/);
     const baseline = await screenTest('original', exe, [
       '--no-daemon',
@@ -327,7 +330,13 @@ enabled = false
       // multiple screens. Earlier images must be painted before they scroll off.
       chunkSize = label === 'sixel-burst' ? text.length : 7;
       const args = label === 'sixel-resume' ? ['resume', '--last'] : ['please display fixture'];
-      const inline = await screenTest(label, process.execPath, [cli, '--no-alt-screen', ...args]);
+      const flags = label === 'sixel-burst' ? launch : [];
+      const inline = await screenTest(label, process.execPath, [
+        cli,
+        ...flags,
+        '--no-alt-screen',
+        ...args,
+      ]);
       const vt = fs.readFileSync(path.join(home, label + '.vt'), 'utf8');
       const images = [...vt.matchAll(/\x1bP0;1;q([\s\S]*?)\x1b\\/g)];
       assert.match(inline, /课件中心/);
@@ -408,6 +417,29 @@ enabled = false
       );
     }
     console.log('PASS backend originals remain unchanged');
+    // Both paths use the same isolated provider. No real model or tool calls.
+    text = String.raw`Formula:
+
+\[
+\boxed{\displaystyle \sum_{k=1}^{n} k^2 = \frac{n(n+1)(2n+1)}{6}}
+\]
+
+END-DEMO`;
+    fs.writeFileSync(env.AGENT_CLI_RENDER_CONFIG, JSON.stringify({ graphics: 'off' }));
+    for (const [label, flags] of [
+      ['private-bridge', launch],
+      ['local-screen', ['--no-daemon', '-s', 'read-only']],
+    ]) {
+      const result = await screenTest(label, process.execPath, [
+        cli,
+        'codex',
+        ...flags,
+        'please display fixture',
+      ]);
+      assert.match(result, /∑ₖ₌₁ⁿ k²/);
+      assert.doesNotMatch(result, /\\boxed|\\displaystyle/);
+      console.log(`PASS ${label}: boxed formula in text mode`);
+    }
     process.exitCode = 0;
   } catch (e) {
     console.error(e);

@@ -229,6 +229,17 @@ test('live and historical OpenCode text share heading, formula and opt-in image 
   assert.equal(out.join(''), expected);
 });
 
+test('OpenCode renders boxed formulas in assistant history and deltas', () => {
+  const filter = createEventFilter();
+  const text = '\\[\\boxed{\\displaystyle k^2}\\]\n';
+  const history = { info, parts: [{ ...part, text }] };
+  filter.seedMessages(history);
+  assert.match(history.parts[0].text, /│ k² │/);
+  const out = [];
+  filter.handleFrame(frame(delta(text)), (s) => out.push(parse(s).properties.delta));
+  assert.equal(out.join(''), history.parts[0].text);
+});
+
 test('step finish and idle flush only the right session, retaining SSE metadata and CRLF', () => {
   for (const event of [
     { type: 'message.part.updated', properties: { part: { ...part, id: 'step', type: 'step-finish' } } },

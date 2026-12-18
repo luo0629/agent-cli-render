@@ -78,6 +78,12 @@ test('MessageDisplay buffers only open blocks and flushes a final empty delta; i
   assert.equal(output(display, batch('```js\n' + grid + '```\n')), '```js\n' + grid + '```\n');
 });
 
+test('Claude displays bracketed formulas split across MessageDisplay events', () => {
+  const display = messageDisplay(defaults);
+  assert.equal(output(display, batch('\\[\n\\boxed{', 0, false)), '');
+  assert.match(output(display, batch('\\displaystyle k^2}\n\\]', 1)), /│ k² │/);
+});
+
 test('MessageDisplay recovers held source on missing chunks and passes subsequent chunks unchanged', () => {
   const display = messageDisplay(defaults);
   assert.equal(output(display, batch('```mermaid\n', 0, false)), '');
