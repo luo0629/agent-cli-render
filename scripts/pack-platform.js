@@ -24,7 +24,7 @@ function pack(cwd, ...args) {
   const result = execFileSync(
     process.execPath,
     [process.env.npm_execpath, 'pack', '--json', '--ignore-scripts', ...args],
-    { cwd, encoding: 'utf8' },
+    { cwd, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 },
   );
   return JSON.parse(result)[0];
 }
@@ -48,6 +48,16 @@ try {
       recursive: true,
       filter: (file) => {
         const name = file.replaceAll('\\', '/');
+        // The offline SVG renderer only uses the CommonJS builds. Keep
+        // manifests and notices, but omit browser bundles and source maps.
+        const mathjax = name.match(/(?:^|\/)@mathjax\/(?:src|mathjax-newcm-font)\/(.+)$/);
+        if (mathjax) {
+          const entry = mathjax[1];
+          return (
+            /^(?:package\.json|LICENSE|NOTICE|README|cjs(?:\/|$))/.test(entry) &&
+            !/\.(?:map|ts)$/.test(entry)
+          );
+        }
         const prebuild = name.match(/\/node-pty\/prebuilds\/([^/]+)/);
         return (
           (!prebuild || prebuild[1] === target) &&
