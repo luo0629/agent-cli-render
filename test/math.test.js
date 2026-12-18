@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 import { defaults } from '../src/config.js';
 import { MarkdownStream, render } from '../src/stream.js';
 import { Pictures, wtCell } from '../src/graphics.js';
@@ -126,6 +127,74 @@ test('display equations use offline glyph paths on transparent backgrounds, inde
 });
 
 const gaussian = readFileSync(new URL('./fixtures/gaussian.md', import.meta.url), 'utf8').trim();
+const retina = readFileSync(new URL('./fixtures/retina.md', import.meta.url), 'utf8').trim();
+test('all five display equations render in both protocols, including constraints and determinants', () => {
+  for (const protocol of ['kitty', 'sixel']) {
+    const p = new Pictures({ width: 8, height: 16 }, screen, { protocol });
+    const cfg = { ...defaults, picture: p.picture };
+    const output = render(retina, cfg);
+    check(retina, output, cfg);
+    assert.equal(p.byId.size, 5);
+    assert.doesNotMatch(output, /\\|∑|∫|det\(/);
+    const [first, , , fourth] = p.byId.values();
+    assert.match(first.v.text, /a > 0/);
+    assert.equal(fourth.v.svg.match(/data-mml-node="mtr"/g)?.length, 3);
+    for (const item of p.byId.values()) {
+      assert.doesNotMatch(item.v.svg, /merror|<text/);
+      const data = p.band(item, 80, 0, item.rows);
+      assert.ok(data.length > 100);
+      if (protocol === 'sixel') assert.ok(data.startsWith('\x1bP'));
+    }
+  }
+  const plain = render(retina, { ...defaults, plainBlocks: true, graphics: 'off' });
+  assert.match(plain, /a > 0/);
+  assert.match(plain, /det\(A\) = │ a₂₁  a₂₂  a₂₃ │/);
+  assert.equal(formula('x<y').text, 'x < y');
+  for (const env of ['vmatrix', 'Vmatrix', 'Bmatrix']) {
+    assert.ok(formula(`\\begin{${env}}a&b\\\\c&d\\end{${env}}`));
+    assert.equal(formula(`\\begin{${env}}a&b\\\\c\\end{${env}}`), undefined);
+  }
+});
+
+test('Kitty math doubles vector resolution without stretching cells or breaking scroll bands', () => {
+  const p = new Pictures({ width: 8, height: 16 }, screen, { protocol: 'kitty' });
+  render(retina, { ...defaults, picture: p.picture });
+  const [, item] = p.byId.values();
+  const { image } = p.cache.get(item.id);
+  assert.equal(image.width, image.columns * 16);
+  assert.equal(image.height, item.rows * 32);
+  assert.equal(image.pixels.at(-1), 0);
+  function decode(first, count) {
+    const vt = p.band(item, 80, first, count, 42);
+    const packets = [...vt.matchAll(/\x1b_G([^;]+);([^\x1b]+)\x1b\\/g)];
+    assert.ok(
+      packets[0][1].includes(`s=${image.width},v=${32 * count},C=1,c=${image.columns},r=${count},i=42,`),
+    );
+    return inflateSync(Buffer.from(packets.map((m) => m[2]).join(''), 'base64'));
+  }
+  assert.deepEqual(Buffer.concat([decode(0, 1), decode(1, item.rows - 1)]), image.pixels);
+  const large = new Pictures({ width: 16, height: 32 }, screen, { protocol: 'kitty' });
+  large.picture(item.src, 80, 'math');
+  const [normal] = large.byId.values();
+  assert.doesNotMatch(large.band(normal, 80, 0, normal.rows), /,c=\d+,r=/);
+});
+
+test('a source label preserves only the next copyable equation across stream boundaries', () => {
+  const cfg = { ...defaults, picture: () => 'GRAPH' };
+  const eq = String.raw`\frac{\pi}{4}`;
+  for (const label of ['对应的 LaTeX 源码，可直接复制：', 'LaTeX source code:']) {
+    const prefix = '$$' + eq + '$$\n\n' + label + '\n\n';
+    for (const sample of ['```latex\n' + eq + '\n```', '\\[\n' + eq + '\n\\]', '$$' + eq + '$$']) {
+      const suffix = sample + '\n\n';
+      check(
+        prefix + suffix + '$$' + eq + '$$',
+        prefix.replace('$$' + eq + '$$', 'GRAPH') + suffix + 'GRAPH',
+        cfg,
+      );
+    }
+  }
+});
+
 test('Orca equations render borderless with actual powers, radicals and all three aligned rows', () => {
   for (const protocol of ['kitty', 'sixel']) {
     const p = new Pictures(

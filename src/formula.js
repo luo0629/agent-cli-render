@@ -30,6 +30,9 @@ const symbols = new Map(
     ge: '≥',
     leq: '≤',
     geq: '≥',
+    gt: '>',
+    lt: '<',
+    det: 'det',
     neq: '≠',
     approx: '≈',
     infty: '∞',
@@ -86,7 +89,7 @@ function displayRows(parts, columns) {
 // This is also the allowlist before typesetting. Never pass arbitrary TeX,
 // macros, resource references or unbounded environments to the SVG engine.
 export function formula(source, columns = 0) {
-  if (!source || source.length > 2048 || /[^a-zA-Z0-9+\-*/=.,():;!|^_{}\\ &\n\r\t\[\]]/.test(source))
+  if (!source || source.length > 2048 || /[^a-zA-Z0-9+\-*/=<>.,():;!|^_{}\\ &\n\r\t\[\]]/.test(source))
     return;
   if (source.length > 512 && !/\\begin\{(?:aligned|gathered)\}/.test(source)) return;
   const tokens = source.match(/\\(?:[a-zA-Z]+|[\\,;:!])|\S/g) ?? [];
@@ -105,13 +108,14 @@ export function formula(source, columns = 0) {
   function environment(depth, slot) {
     expect('{');
     let name = '';
-    while (/^[a-z]$/.test(tokens[i])) name += tokens[i++];
+    while (/^[a-zA-Z]$/.test(tokens[i])) name += tokens[i++];
     expect('}');
     const aligned = name === 'aligned' || name === 'gathered';
-    if (!aligned && !['matrix', 'pmatrix', 'bmatrix'].includes(name))
+    if (!aligned && !['matrix', 'pmatrix', 'bmatrix', 'vmatrix', 'Vmatrix', 'Bmatrix'].includes(name))
       throw Error('unsupported environment');
     const rows = [],
-      lines = [];
+      lines = [],
+      grid = [];
     let cols;
     do {
       const row = [];
@@ -124,10 +128,9 @@ export function formula(source, columns = 0) {
       cols ??= row.length;
       if ((!aligned && row.length !== cols) || row.length > 8 || rows.length >= 8)
         throw Error('invalid grid');
-      const line = row
-        .map((cell) => cell.text)
-        .join(aligned ? ' ' : ', ')
-        .trim();
+      const values = row.map((cell) => cell.text);
+      if (!aligned) grid.push(values);
+      const line = values.join(aligned ? ' ' : ', ').trim();
       rows.push(line);
       const cells = row.filter((cell) => cell.text);
       if (cells.length === 1 && cells[0].rows) lines.push(...cells[0].rows);
@@ -148,6 +151,17 @@ export function formula(source, columns = 0) {
     expect('\\end');
     for (const ch of `{${name}}`) expect(ch);
     if (slot && aligned && lines.every((line) => width(line) <= columns)) slot.lines = lines;
+    if (name === 'vmatrix' || name === 'Vmatrix') {
+      const bar = name === 'vmatrix' ? '│' : '║';
+      if (slot && rows.length === 3) {
+        const sizes = grid[0].map((_, j) => Math.max(...grid.map((row) => width(row[j]))));
+        slot.stack = grid.map(
+          (row) =>
+            bar + ' ' + row.map((cell, j) => pad(cell, sizes[j], 'center')).join('  ') + ' ' + bar,
+        );
+      }
+      return bar + rows.join('; ') + bar;
+    }
     return aligned ? rows.join('; ') : `[[${rows.join('], [')}]]`;
   }
   function argument(depth) {
@@ -225,8 +239,8 @@ export function formula(source, columns = 0) {
         return { text: a, rows: slot.lines };
       if (a === '(' || a === '[') level++;
       if (a === ')' || a === ']') level--;
-      const operator = /^[+\-±=×·÷≤≥≈≠→/]$/.test(a);
-      if (!level && /^[+\-±=≤≥≈≠→]$/.test(a)) additive = true;
+      const operator = /^[+\-±=<>×·÷≤≥≈≠→/]$/.test(a);
+      if (!level && /^[+\-±=<>≤≥≈≠→]$/.test(a)) additive = true;
       const unary = /^[+\-±]$/.test(a) && (!text || /[ (]$/.test(text));
       text += operator && !unary ? ` ${a} ` : a;
       const indices = new Map();

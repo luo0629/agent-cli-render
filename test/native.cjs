@@ -459,7 +459,8 @@ END-DEMO`;
     console.log('PASS hybrid: inline text and typeset sum through Sixel');
     const originalMath = text;
     const gaussian = fs.readFileSync(path.join(root, 'test/fixtures/gaussian.md'), 'utf8');
-    text = text.replace('END-DEMO', gaussian + '\nEND-DEMO');
+    const retina = fs.readFileSync(path.join(root, 'test/fixtures/retina.md'), 'utf8');
+    text = text.replace('END-DEMO', gaussian + '\n' + retina + '\nEND-DEMO');
     const light = await screenTest('kitty-orca', process.execPath, [
       cli,
       '--as-codex',
@@ -470,16 +471,17 @@ END-DEMO`;
     assert.match(light, /input-alive/);
     assert.doesNotMatch(light, /~[a-f0-9]{10}\.\d{2}~|\\boxed|\\displaystyle|\\begin|\\frac|∑|∫/);
     const mathVT = fs.readFileSync(path.join(home, 'kitty-orca.vt'), 'utf8');
-    const frames = [...mathVT.matchAll(/\x1b_Ga=T,t=d,f=32,o=z,s=(\d+),v=(\d+),C=1,/g)];
-    // Partial repaints can repeat a width, but the three equations have distinct widths.
-    assert.ok(new Set(frames.map((m) => m[1])).size >= 3, 'Expected three Kitty equations');
+    const frames = [...mathVT.matchAll(/\x1b_Ga=T,t=d,f=32,o=z,s=(\d+),v=(\d+),C=1,c=(\d+),r=(\d+),/g)];
+    assert.ok(new Set(frames.map((m) => m[1])).size >= 7, 'Missing high-resolution equations');
+    for (const [, w, h, c, r] of frames) {
+      assert.equal(Number(w), c * 16);
+      assert.equal(Number(h), r * 32);
+    }
     assert.ok(
-      frames.some((m) => Number(m[2]) > 96),
+      frames.some((m) => Number(m[4]) > 6),
       'Missing aligned integral',
     );
-    console.log(
-      'PASS Orca flags: sum, Gaussian integral and aligned transform with automatic Kitty 8x16',
-    );
+    console.log('PASS Orca flags: eight display equations with 2x Kitty pixels on 8x16 cells');
     text = originalMath;
     fs.writeFileSync(env.AGENT_CLI_RENDER_CONFIG, JSON.stringify({ graphics: 'off' }));
     for (const [label, flags] of [

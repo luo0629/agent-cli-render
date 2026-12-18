@@ -7,6 +7,9 @@ import { defaults, available } from './config.js';
 const opener = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const closer = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 const maxBlock = 32768;
+// A source example immediately after a rendered answer should stay copyable.
+const sourceLabel =
+  /latex\s*(?:源码|源代码|代码|source(?: code)?|code)(?:[^。.!?]{0,48})[:：]\s*[*_]*\s*$/i;
 // Bound the lookahead for a possible first unbordered GFM table column. Keep
 // the same rule for batched playback and incremental delivery.
 const canBeHeader = (s) => /^ {0,3}\|/.test(s) || s.slice(0, 17).includes('|');
@@ -114,11 +117,13 @@ export class MarkdownStream {
       prefix = this.finish();
     }
     const start = opener.exec(s);
+    const source = this.showSource;
+    if (s.trim()) this.showSource = sourceLabel.test(s.slice(-128));
     const wasParagraph = this.paragraph;
     this.paragraph = false;
     if (start) {
       const render = this.cfg.mermaid !== 'off' && /^mermaid$/i.test(start[2].trim());
-      const math = this.cfg.math && /^(math|latex)$/i.test(start[2].trim());
+      const math = this.cfg.math && !source && /^(math|latex)$/i.test(start[2].trim());
       this.block = {
         kind: render ? 'mermaid' : math ? 'math' : 'literal',
         mark: start[1],
@@ -128,10 +133,16 @@ export class MarkdownStream {
     }
     const line = s.trim();
     if (this.cfg.math && (line === '$$' || line === '\\[')) {
-      this.block = { kind: 'math', mark: line, close: line === '$$' ? '$$' : '\\]', raw };
-      return prefix;
+      this.block = {
+        kind: source ? 'literal' : 'math',
+        mark: line,
+        close: line === '$$' ? '$$' : '\\]',
+        raw,
+      };
+      return prefix + (source ? raw : '');
     }
     const expr = this.cfg.math && (/^\$\$(.+)\$\$$/.exec(line) || /^\\\[(.+)\\\]$/.exec(line));
+    if (source && expr) return prefix + raw;
     if (expr || (this.cfg.picture && this.cfg.imageRoot && line.startsWith('!['))) {
       try {
         const w = available(this.cfg, this.columns());
@@ -178,6 +189,8 @@ export class MarkdownStream {
       const raw = text.slice(start, nl < 0 ? text.length : nl + 1);
       start += raw.length;
       if (this.inLine) {
+        this.labelTail = (this.labelTail + raw).slice(-128);
+        if (nl >= 0 || final) this.showSource = !this.literalLine && sourceLabel.test(this.labelTail);
         out += this.literalLine ? raw : this.prose(raw, nl >= 0 || final);
         this.inLine = nl < 0;
         continue;
@@ -199,6 +212,7 @@ export class MarkdownStream {
       ) {
         this.inLine = true;
         this.paragraph = true;
+        this.labelTail = raw.slice(-128);
         this.literalLine = false;
         out += this.prose(raw, false);
       } else if (raw.length > maxBlock) {
@@ -208,6 +222,7 @@ export class MarkdownStream {
         } else out += this.finish();
         this.inLine = true;
         this.literalLine = true;
+        this.labelTail = '';
         out += raw;
       } else this.tail = raw;
     }

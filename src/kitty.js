@@ -15,14 +15,23 @@ export function kittyPayload(image, top, bottom) {
   bottom = Math.min(height, bottom);
   if (top >= bottom) return '';
   const bytes = pixels.subarray(4 * width * top, 4 * width * bottom);
-  return { width, height: bottom - top, data: deflateSync(bytes, { level: 3 }).toString('base64') };
+  const placement = image.cellHeight
+    ? { columns: image.columns, rows: (bottom - top) / image.cellHeight }
+    : {};
+  return {
+    width,
+    height: bottom - top,
+    ...placement,
+    data: deflateSync(bytes, { level: 3 }).toString('base64'),
+  };
 }
 export function transmitKitty(payload, id, tmux) {
   if (!payload) return '';
   const { width, height, data } = payload;
+  const size = payload.columns ? `c=${payload.columns},r=${payload.rows},` : '';
   let out = '';
   for (let i = 0; i < data.length; i += 4096) {
-    const header = i ? '' : `a=T,t=d,f=32,o=z,s=${width},v=${height},C=1,${id ? `i=${id},` : ''}`;
+    const header = i ? '' : `a=T,t=d,f=32,o=z,s=${width},v=${height},C=1,${size}${id ? `i=${id},` : ''}`;
     out += transport(
       `\x1b_G${header}q=2,m=${Number(i + 4096 < data.length)};${data.slice(i, i + 4096)}\x1b\\`,
       tmux,

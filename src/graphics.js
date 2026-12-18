@@ -175,7 +175,7 @@ export class Pictures {
     const image = this.fit(v, maxWidth);
     if (!image) return;
     const id = randomBytes(5).toString('hex');
-    const rows = Math.ceil((image.height + 5) / height);
+    const rows = image.rows ?? Math.ceil((image.height + 5) / height);
     const block = fenced(
       Array.from({ length: rows }, (_, i) => `~${id}.${String(i).padStart(2, '0')}~`),
     );
@@ -190,7 +190,8 @@ export class Pictures {
     // policy on first paint, cache misses and width / height changes.
     const height = this.cell.height;
     const viewport = Math.max(1, this.screen.rows - 6) * height * 0.7;
-    const image = raster(v, limit, slots * height - 5, this.scale, height, viewport);
+    const hiDpi = v.ink && this.protocol === 'kitty' && height <= 24;
+    const image = raster(v, limit, slots * height - 5, this.scale, height, viewport, hiDpi ? 2 : 1);
     if (image && v.ink) {
       // Kitty accepts straight alpha. Sixel only has transparent/opaque pixels:
       // blend the edge coverage against the terminal, leaving empty pixels clear.
@@ -204,6 +205,22 @@ export class Pictures {
           pixels[i + c] =
             this.protocol === 'kitty' ? fg[c] : Math.round(fg[c] * alpha + bg[c] * (1 - alpha));
         if (this.protocol !== 'kitty') pixels[i + 3] = 255;
+      }
+      if (image.density > 1) {
+        // Use whole transparent cells so the client never stretches a fraction
+        // bar or rescales a clipped band differently from the full equation.
+        const cellWidth = this.cell.width * image.density;
+        const cellHeight = height * image.density;
+        const columns = Math.ceil(image.width / cellWidth);
+        const rows = Math.ceil((image.height + 5 * image.density) / cellHeight);
+        const w = columns * cellWidth,
+          h = rows * cellHeight;
+        const padded = Buffer.alloc(w * h * 4);
+        for (let y = 0; y < image.height; y++) {
+          const start = y * image.width * 4;
+          padded.set(pixels.subarray(start, start + image.width * 4), y * w * 4);
+        }
+        return { width: w, height: h, pixels: padded, columns, rows, cellHeight };
       }
     }
     return image;
@@ -231,12 +248,13 @@ export class Pictures {
     }
     const key = `${first}/${count}`;
     if (!cached.bands.has(key)) {
-      const top = first * height;
+      const bandHeight = cached.image.cellHeight ?? height;
+      const top = first * bandHeight;
       // Sixel writes six pixels per band. Only an incomplete band could
       // spill into the next text row. Keep full bands at interior cuts.
       const data =
         this.protocol === 'kitty'
-          ? kittyPayload(cached.image, top, top + count * height)
+          ? kittyPayload(cached.image, top, top + count * bandHeight)
           : transport(
               encode(cached.image, top, top + Math.floor((count * height) / 6) * 6),
               this.passthrough,

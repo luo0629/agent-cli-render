@@ -379,7 +379,15 @@ function compactFlow(v, viewport) {
   return { ...v, svg, height };
 }
 
-export function raster(v, maxWidth, maxHeight, zoom = 1, cellHeight = 20, viewport = maxHeight) {
+export function raster(
+  v,
+  maxWidth,
+  maxHeight,
+  zoom = 1,
+  cellHeight = 20,
+  viewport = maxHeight,
+  density = 1,
+) {
   if (!v.bitmap && !v.ink && !fontsAvailable()) return;
   const limit = Math.min(1440, maxWidth);
   const height = Math.min(1920, maxHeight);
@@ -404,11 +412,14 @@ export function raster(v, maxWidth, maxHeight, zoom = 1, cellHeight = 20, viewpo
         2 * zoom,
         limit / v.width,
         // The rasterizer rounds pixel height; keep the same width on cache rebuild.
-        (height + 0.499) / v.height,
+        (height + 0.499 / density) / v.height,
         Math.max(0.8, Math.max(0.62 * em, preferred) * zoom),
       );
   if (v.bitmap ? scale * v.width < 1 : scale < 0.8) return;
-  const target = Math.floor(v.width * scale + 1e-7);
+  // Scale the vector paths, never interpolate a finished low-resolution bitmap.
+  // Keep large frames within the original rasterizer's allocation budget.
+  if (v.width * v.height * scale ** 2 * density ** 2 > 1440 * 1920) density = 1;
+  const target = Math.floor(v.width * scale + 1e-7) * density;
   const renderer = new Resvg(v.svg, {
     font: v.bitmap || v.ink ? { loadSystemFonts: false } : systemFonts,
     background: v.background,
@@ -416,8 +427,8 @@ export function raster(v, maxWidth, maxHeight, zoom = 1, cellHeight = 20, viewpo
   });
   if (v.bitmap && !renderer.innerBBox()) return;
   const image = renderer.render();
-  if (image.width > maxWidth || image.height > maxHeight) return;
-  return { width: image.width, height: image.height, pixels: image.pixels };
+  if (image.width > maxWidth * density || image.height > maxHeight * density) return;
+  return { width: image.width, height: image.height, pixels: image.pixels, density };
 }
 export function encode(image, top = 0, bottom = image.height) {
   const { pixels, width, height } = image;
