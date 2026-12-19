@@ -70,7 +70,7 @@ node ./bin/agent-cli-render.js codex
 
 ### 安装和接入 Shell
 
-推荐直接使用 `npm install -g agent-cli-render` 安装；也可以在仓库根目录用 `npm pack --ignore-scripts` 打包，再运行 `npm install -g ./agent-cli-render-0.6.4.tgz`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex、Claude Code、OpenCode 或系统字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
+推荐直接使用 `npm install -g agent-cli-render` 安装；也可以在仓库根目录用 `npm pack --ignore-scripts` 打包，再运行 `npm install -g ./agent-cli-render-0.6.5.tgz`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex、Claude Code、OpenCode 或系统字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
 
 在交互式终端运行 `agent-render`（或 `agent-render setup`）。首次接入时会预选所有可用的 CLI；已有接入时则显示当前勾选状态。用 ↑↓ 或 j/k 移动，空格切换勾选，a 全选或取消全选可用项。确认 Shell 配置路径和待生效的改动后按 Enter 保存，按 Esc 取消。保留勾选的旧版接入会自动迁移；即使 CLI 已卸载，也能取消勾选来移除接入。
 
