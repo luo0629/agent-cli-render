@@ -1,5 +1,6 @@
 import { parseMermaid, renderMermaidASCII } from 'beautiful-mermaid';
 import { fenced, pad, width, wrap } from './cells.js';
+import { formatDate, parseGantt } from './gantt.js';
 
 export function pathOrder(g) {
   if (g.nodes.size < 2 || g.edges.length !== g.nodes.size - 1 || g.subgraphs.length) return;
@@ -267,11 +268,49 @@ function mindmap(lines, w) {
   return out;
 }
 function gantt(rows, w) {
+  const chart = parseGantt(rows.join('\n'));
+  if (!chart) return ganttList(rows, w);
+  const { title, rangeMin, rangeMax, axisFormat } = chart;
+  const out = title ? wrap(title, w) : [];
+  const indent = ' '.repeat(Math.min(5, Math.max(0, w - 12)));
+  const track = Math.min(36, Math.max(12, w - 8), w);
+  const column = (day) => Math.round(((day - rangeMin) / (rangeMax - rangeMin)) * track);
+  let first = formatDate(rangeMin, axisFormat),
+    last = formatDate(rangeMax, axisFormat);
+  const compact = width(first) + width(last) + 1 > track;
+  if (compact) {
+    first = formatDate(rangeMin, '%m-%d');
+    last = formatDate(rangeMax, '%m-%d');
+  }
+  const gap = Math.max(1, track - width(first) - width(last));
+  out.push(...wrap(indent + first + ' '.repeat(gap) + last, w));
+
+  for (const { section, label, start, end, milestone } of chart.rows) {
+    if (section) {
+      out.push(...wrap('▸ ' + label, w));
+      continue;
+    }
+    const from = Math.min(track - 1, column(start));
+    const to = milestone ? from + 1 : Math.max(from + 1, column(end));
+    const bar = '·'.repeat(from) + (milestone ? '◆' : '█'.repeat(to - from)) + '·'.repeat(track - to);
+    let format = axisFormat;
+    if (format === '%Y-%m-%d') {
+      if (!Number.isInteger(start) || !Number.isInteger(end)) format = '%m-%d %H:%M';
+      else if (compact) format = '%m-%d';
+    }
+    const range = formatDate(start, format) + (milestone ? '' : '..' + formatDate(end, format));
+    out.push(...wrap('  ├─ ' + label + '  ' + range, w), indent + bar);
+  }
+  return out;
+}
+
+function ganttList(rows, w) {
   const out = [];
   let hasTask = false;
   for (const s of rows.slice(1)) {
-    if (/^title\s/.test(s)) out.push(...wrap(s.slice(6), w));
-    else if (/^section\s/.test(s)) out.push(...wrap('▸ ' + s.slice(8), w));
+    if (/^(?:dateFormat|axisFormat|excludes|todayMarker|weekday)\b/i.test(s)) continue;
+    if (/^title\s/i.test(s)) out.push(...wrap(s.slice(6), w));
+    else if (/^section\s/i.test(s)) out.push(...wrap('▸ ' + s.slice(8), w));
     else if (s.includes(':')) {
       const k = s.indexOf(':');
       out.push(...wrap('  ├─ ' + s.slice(0, k).trim(), w), ...wrap('     ' + s.slice(k + 1).trim(), w));
@@ -309,7 +348,7 @@ export function diagram(source, w, cfg, original) {
     else if (cfg.mermaid === 'native') return original;
     else if (kind === 'pie') result = pie(rows, w);
     else if (kind === 'mindmap') result = mindmap(clean, w);
-    else if (kind === 'gantt') result = gantt(rows, w);
+    else if (kind.toLowerCase() === 'gantt') result = gantt(rows, w);
     else if (
       /^(sequenceDiagram|classDiagram|erDiagram|stateDiagram(?:-v2)?|xychart(?:-beta)?)$/.test(kind)
     )

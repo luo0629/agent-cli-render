@@ -167,6 +167,58 @@ test('horizontal xycharts reuse series colors for legend swatches and wrap the p
   assert.ok(last.includes(`stroke="${colors.chart[0]}"`));
 });
 
+test('Gantt renders the issue #4 schedule, calendar ticks and milestones in both themes', () => {
+  const source = `gantt
+title 复杂甘特图
+dateFormat YYYY-MM-DD
+axisFormat %m-%d
+excludes weekends
+section 设计
+原型设计 :done, des1, 2026-12-21, 2026-12-25
+视觉设计 :active, des2, after des1, 4d
+section 开发
+核心模块 :crit, dev1, after des2, 7d
+里程碑评审 :milestone, m1, after dev1, 0d
+上线准备 :dev2, after m1, 3d`;
+  for (const theme of ['dark', 'light']) {
+    const colors = appearance(theme);
+    const chart = vector(source, colors);
+    assert.match(chart.svg, /12-21.*12-25.*01-14/);
+    assert.match(chart.svg, /<line [^>]*stroke-dasharray="2 3"/);
+    assert.match(chart.svg, /<polygon [^>]*stroke-width="1.5"/);
+    assert.doesNotMatch(chart.svg, /<style|style=|undefined|NaN/);
+    for (const role of ['success', 'start', 'error', 'decision', 'step'])
+      assert.ok(chart.svg.includes(`fill="${colors[role][1]}"`));
+    const image = raster(chart, 1100, 800);
+    const decoded = decode(encode(image));
+    assert.equal(decoded.width, image.width);
+    assert.equal(decoded.height, image.height);
+  }
+});
+
+test('Gantt shows today only inside the range and ignores custom marker styles', () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10);
+  const source = `gantt\nA :${yesterday}, 12h\nB :2w`;
+  const marker = /stroke-dasharray="3 2"/;
+  assert.match(vector(source).svg, marker);
+  assert.doesNotMatch(vector(source + '\ntodayMarker off').svg, marker);
+  assert.doesNotMatch(vector(`gantt\nA :${today}, 2w`).svg, marker);
+  const styled = vector(source + '\ntodayMarker stroke-width:5px,stroke:#abcdef').svg;
+  assert.match(styled, marker);
+  assert.doesNotMatch(styled, /#abcdef|5px/);
+});
+
+test('Gantt uses calendar boundaries on long axes and expands a lone milestone', () => {
+  const chart = (duration) => vector(`gantt\naxisFormat %b %y\nA :2026-11-16, ${duration}`).svg;
+  assert.match(chart('150d'), /Nov 26.*Jan 27.*Apr 27/);
+  assert.match(chart('540d'), /Nov 26.*Apr 27.*Oct 27/);
+  assert.match(chart('3000d'), /Nov 26.*Jan 29.*Jan 33/);
+  const point = vector('gantt\nA & B :milestone, crit, 2028-02-29, 0d').svg;
+  assert.match(point, /2028-02-29.*2028-03-01.*A &amp; B.*<polygon/);
+  assert.doesNotMatch(point, /Infinity|NaN/);
+});
+
 test('graphical parsing is bounded, with no external images or untrusted controls', () => {
   for (const bad of [
     'flowchart LR\nA[<image href="file:///X"/>]',

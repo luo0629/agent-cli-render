@@ -5,6 +5,7 @@ import { renderMermaidSVG, parseMermaid } from 'beautiful-mermaid';
 import { retryLayout } from './flow-layout.js';
 import { pathOrder } from './diagrams.js';
 import { width, wrap } from './cells.js';
+import { formatDate, parseGantt } from './gantt.js';
 
 // Use the host font database, including its fallback faces for mixed scripts.
 const font = 'sans-serif';
@@ -102,59 +103,90 @@ function mindTree(src, colors) {
   if (body) return canvas(right + 12, y - 12, body);
 }
 
-// Only draw dates that can be represented exactly. Business calendars,
-// multiple dependencies, milestones etc. retain their structured text.
+function* tickDays(min, max) {
+  const days = max - min;
+  if (days <= 100) {
+    const step = days <= 8 ? 1 : days <= 16 ? 2 : days <= 28 ? 4 : days <= 45 ? 7 : 14;
+    for (let day = min + step; day < max; day += step) yield day;
+    return;
+  }
+  const months = days <= 365 ? 1 : days <= 1095 ? 3 : 12;
+  const date = new Date(min * 86400000);
+  const month = date.getUTCMonth();
+  date.setUTCMonth(month + months - (month % months), 1);
+  while (date.getTime() / 86400000 < max) {
+    yield date.getTime() / 86400000;
+    date.setUTCMonth(date.getUTCMonth() + months);
+  }
+}
+
+function ganttColor({ tags, milestone }, colors) {
+  if (tags.has('crit')) return colors.error[1];
+  if (milestone) return colors.decision[1];
+  if (tags.has('done')) return colors.success[1];
+  if (tags.has('active')) return colors.start[1];
+  return colors.step[1];
+}
+
 function timeline(src, colors) {
-  const dates = new Map(),
-    rows = [];
-  const day = (s) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return;
-    const t = Date.parse(s + 'T00:00:00Z');
-    if (Number.isFinite(t) && new Date(t).toISOString().startsWith(s)) return t / 86400000;
-  };
-  let min = Infinity,
-    max = -Infinity,
-    left = 90;
-  for (const line of src.trim().split('\n').slice(1)) {
-    const s = line.trim();
-    if (/^dateFormat\s+YYYY-MM-DD$/.test(s)) continue;
-    if (/^(title|section)\s+/.test(s)) {
-      const label = s.slice(s.indexOf(' ') + 1);
-      if (width(label) > 42) return;
-      rows.push({ label });
-      continue;
-    }
-    const m = /^([^:]+):(.+)$/.exec(s);
-    if (!m) return;
-    const label = m[1].trim(),
-      fields = m[2].split(',').map((x) => x.trim());
-    let color = colors.step[1];
-    while (['active', 'done', 'crit'].includes(fields[0]))
-      color = colors[{ active: 'start', done: 'success', crit: 'error' }[fields.shift()]][1];
-    const id = fields.length === 3 ? fields.shift() : undefined;
-    if (fields.length !== 2 || (id !== undefined && (!/^[\w-]+$/.test(id) || dates.has(id)))) return;
-    const [a, b] = fields;
-    const start = a.startsWith('after ') ? dates.get(a.slice(6)) : day(a);
-    const end = /^\d{1,4}d$/.test(b) ? start + Number(b.slice(0, -1)) : day(b);
-    if (!(end > start) || end > 2932896) return;
-    if (id) dates.set(id, end);
-    min = Math.min(min, start);
-    max = Math.max(max, end);
-    left = Math.max(left, width(label) * 9 + 22);
-    rows.push({ label, start, end, color });
+  const chart = parseGantt(src);
+  if (!chart) return;
+  const { title, rows, rangeMin, rangeMax, axisFormat, showToday } = chart;
+  if (width(title) > 46 || rows.some(({ label }) => width(label) > 46)) return;
+  const left = Math.max(
+    96,
+    ...rows.filter((row) => !row.section).map(({ label }) => width(label) * 9 + 24),
+  );
+  const span = 460,
+    right = left + span,
+    axis = (title ? 26 : 0) + 24,
+    bottom = axis + 26 * rows.length;
+  const unit = span / (rangeMax - rangeMin);
+  const x = (day) => left + (day - rangeMin) * unit;
+  const grid = colors['_inner-stroke'];
+  let body = `<g font-size="13" fill="${colors._text}">`;
+  if (title)
+    body += `<text x="10" y="19" font-size="16" font-weight="600" fill="${colors.fg}">${xml(title)}</text>`;
+  body += `<line x1="${left}" x2="${right}" y1="${axis}" y2="${axis}" stroke="${grid}"/>`;
+
+  function tick(px, label, anchor) {
+    body += `<line x1="${px}" x2="${px}" y1="${axis}" y2="${bottom}" stroke="${grid}" stroke-dasharray="2 3" opacity="0.65"/>`;
+    const size = width(label) * 8;
+    const fit = size > 220 ? ' textLength="220" lengthAdjust="spacingAndGlyphs"' : '';
+    body += `<text x="${px}" y="${axis - 7}" font-size="12" fill="${colors['_text-muted']}" text-anchor="${anchor}"${fit}>${xml(label)}</text>`;
   }
-  if (!Number.isFinite(min) || max - min > 3650) return;
-  const iso = (t) => new Date(t * 86400000).toISOString().slice(0, 10);
-  const span = 280,
-    unit = span / (max - min);
-  let body = `<g font-size="13" fill="${colors._text}"><text x="${left}" y="20">${iso(min)}</text><text x="${left + span}" y="20" text-anchor="end">${iso(max)}</text>`;
-  for (const [i, { label, start, end, color }] of rows.entries()) {
-    const y = 45 + 26 * i;
-    body += `<text x="10" y="${y}" font-weight="${color ? 400 : 700}">${xml(label)}</text>`;
-    if (color)
-      body += `<rect x="${left}" y="${y - 12}" width="${span}" height="14" rx="4" fill="${colors['_node-fill']}"/><rect x="${left + (start - min) * unit}" y="${y - 12}" width="${(end - start) * unit}" height="14" rx="4" fill="${color}"/>`;
+  // Reserve both endpoint labels before placing centered interior ticks.
+  const first = formatDate(rangeMin, axisFormat),
+    last = formatDate(rangeMax, axisFormat);
+  let edge = left + width(first) * 8;
+  const limit = right - width(last) * 8;
+  tick(left, first, 'start');
+  for (const day of tickDays(rangeMin, rangeMax)) {
+    const px = x(day),
+      label = formatDate(day, axisFormat),
+      half = width(label) * 4;
+    if (px - half < edge + 8 || px + half > limit - 8) continue;
+    tick(px, label, 'middle');
+    edge = px + half;
   }
-  return canvas(left + span + 12, 34 + rows.length * 26, body + '</g>');
+  tick(right, last, 'end');
+
+  for (const [i, row] of rows.entries()) {
+    const cy = axis + i * 26 + 13;
+    body += `<text x="10" y="${cy + 5}" font-weight="${row.section ? 700 : 400}">${xml(row.label)}</text>`;
+    if (row.section) continue;
+    const cx = x(row.start),
+      color = ganttColor(row, colors);
+    body += `<rect x="${left}" y="${cy - 7}" width="${span}" height="14" rx="4" fill="${colors['_node-fill']}"/>`;
+    if (row.milestone)
+      body += `<polygon points="${cx},${cy - 7} ${cx + 7},${cy} ${cx},${cy + 7} ${cx - 7},${cy}" fill="${color}" stroke="${colors.bg}" stroke-width="1.5"/>`;
+    else
+      body += `<rect x="${cx}" y="${cy - 7}" width="${Math.max(4, (row.end - row.start) * unit)}" height="14" rx="4" fill="${color}"/>`;
+  }
+  const today = Math.floor(Date.now() / 86400000);
+  if (showToday && today > rangeMin && today < rangeMax)
+    body += `<line x1="${x(today)}" x2="${x(today)}" y1="${axis}" y2="${bottom}" stroke="${colors.decision[1]}" stroke-dasharray="3 2"/>`;
+  return canvas(right + 24, bottom + 6, body + '</g>');
 }
 
 function pie(src, colors) {
@@ -289,7 +321,7 @@ export function vector(src, colors = appearance('light')) {
   const kind = src.trim().split(/[\s;]/)[0];
   let svg, flow;
   if (kind === 'mindmap') svg = mindTree(src, colors);
-  else if (kind === 'gantt') svg = timeline(src, colors);
+  else if (/^(?:\s*%%[^\n]*\n)*\s*gantt\b/i.test(src)) svg = timeline(src, colors);
   else if (kind === 'pie') svg = pie(src.trim(), colors);
   else {
     if (

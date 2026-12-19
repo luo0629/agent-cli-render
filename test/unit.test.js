@@ -53,6 +53,69 @@ test('complex graphs retain forks, subgraph, decisions and back edge', () => {
   for (const name of ['▸ 后台任务', '◇ 审核通过?', '是 →', '否 →', '▶ #1', '发布课件', '90.0%'])
     assert.ok(out.includes(name), name);
 });
+test('Gantt text aligns proportional bars and keeps directives out of fallback lists', () => {
+  const source = `gantt
+title 发布
+dateFormat YYYY-MM-DD
+axisFormat %m-%d
+excludes weekends, Monday 2026-12-29
+weekday monday
+todayMarker off
+section 设计
+审核 :a, 2026-12-24, 2d
+准备 :b, 2026-12-24, 1d
+发布 :milestone, after a b, 0d`;
+  const directives = /dateFormat|axisFormat|excludes|todayMarker|weekday/i;
+  const output = fmt(md(source));
+  assert.doesNotMatch(output, directives);
+  assert.match(output, /12-24 +12-30/);
+  assert.match(output, /├─ 审核  12-24\.\.12-26\n +█{12}·{24}/);
+  assert.match(output, /├─ 准备  12-24\.\.12-25\n +█{6}·{30}/);
+  assert.match(output, /├─ 发布  12-30\n +·{35}◆/);
+  const fallback = fmt(md(source.replace('YYYY-MM-DD', 'HH:mm')));
+  assert.doesNotMatch(fallback, directives);
+  assert.match(fallback, /▸ 设计[\s\S]*├─ 审核[\s\S]*after a b/);
+  for (const cols of [24, 32, 50]) {
+    const text = fmt(md(source.replace('审核', '长任务名称'.repeat(10))), {}, cols);
+    assert.match(text, /█.*\n[\s\S]*◆/);
+    narrow(text, cols);
+  }
+});
+
+test('Gantt keeps explicit dates and counts working hours across weekends', () => {
+  const source = `gantt
+excludes weekends
+axisFormat %m-%d %H:%M
+A :a, 2026-12-25, 12h
+B :after a, 24h
+C :2026-12-26, 2026-12-27
+D :2026-12-29
+E :milestone, 2026-12-26, 0d`;
+  const output = fmt(md(source));
+  assert.match(output, /B  12-25 12:00\.\.12-28 12:00/);
+  assert.match(output, /C  12-26 00:00\.\.12-27 00:00/);
+  assert.match(output, /D  12-28 00:00\.\.12-29 00:00/);
+  assert.match(output, /E  12-26 00:00\n +·+◆/);
+});
+
+test('Gantt text handles implicit starts, partial days, weeks and formatted dates', () => {
+  const source = `gantt
+dateFormat YYYY-MM-DD
+todayMarker off
+A :2026-01-01, 12h
+B :b, 12h
+C :2w
+D :milestone, after b, 0d`;
+  const output = fmt(md(source));
+  assert.doesNotMatch(output, /dateFormat|todayMarker/);
+  assert.match(output, /01-01 00:00\.\.01-01 12:00/);
+  assert.match(output, /01-01 12:00\.\.01-02 00:00/);
+  assert.match(output, /2026-01-02\.\.2026-01-16/);
+  assert.match(output, /█[\s\S]*◆/);
+  const formatted = fmt(md(source + '\naxisFormat %b %d %y %H:%M %%'));
+  assert.match(formatted, /Jan 01 26 12:00 %/);
+});
+
 test('additional Mermaid families', () => {
   const cases = [
     ['mindmap\n root((教学))\n   课程\n   学生', '└─学生'],

@@ -131,8 +131,24 @@ test('mindmap and dated gantt produce local SVG; unsupported calendars stay as t
   const source =
     'gantt\n title 发布\n dateFormat YYYY-MM-DD\n section 计划\n A :done, a, 2026-01-01, 2d\n B :after a, 3d';
   assert.match(vector(source).svg, /2026-01-01.*2026-01-06/);
+  assert.match(vector('%% comment\n\n' + source).svg, /2026-01-01.*2026-01-06/);
+  assert.match(vector(source).svg, /text-anchor="middle">2026-01-03/);
+  assert.match(vector(source + '\nexcludes weekends').svg, /2026-01-01.*2026-01-08/);
   for (const v of [
-    source + '\nexcludes weekends',
+    source + '\nexcludes bogus',
+    source + '\nexcludes 2026-02-30',
+    source + '\nexcludes weekends monday tuesday wednesday thursday friday',
+    source + '\nweekday someday',
+    source + '\ndateFormat HH:mm',
+    source + '\naxisFormat %m&%d',
+    source + '\nunknown directive',
+    source + '\nC :a, 2d',
+    source + '\nC :0d',
+    source + '\nC :3651d',
+    source + '\nC :after a missing, 2d',
+    source + '\nC :1d'.repeat(58),
+    source + '\naxisFormat ' + 'x'.repeat(25),
+    'gantt\nA :9999-12-31, 1h',
     source.replace('01-01', '02-30'),
     source.replace('after a', 'after b'),
   ])
