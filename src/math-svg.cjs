@@ -1,6 +1,9 @@
 // Loaded only on the first complex display equation in a graphics session.
+const path = require('node:path');
 const { mathjax } = require('@mathjax/src/js/mathjax.js');
-require('@mathjax/src/js/util/asyncLoad/node.js');
+const mathjaxRoot = path.dirname(require.resolve('@mathjax/src/js/mathjax.js'));
+mathjax.asyncLoad = (name) => require(name.startsWith('.') ? path.resolve(mathjaxRoot, name) : name);
+mathjax.asyncIsSynchronous = true;
 const { TeX } = require('@mathjax/src/js/input/tex.js');
 const { SVG } = require('@mathjax/src/js/output/svg.js');
 const { liteAdaptor } = require('@mathjax/src/js/adaptors/liteAdaptor.js');
