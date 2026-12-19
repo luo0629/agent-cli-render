@@ -89,10 +89,10 @@ function displayRows(parts, columns) {
 // This is also the allowlist before typesetting. Never pass arbitrary TeX,
 // macros, resource references or unbounded environments to the SVG engine.
 export function formula(source, columns = 0) {
-  if (!source || source.length > 2048 || /[^a-zA-Z0-9+\-*/=<>.,():;!|^_{}\\ &\n\r\t\[\]]/.test(source))
-    return;
+  if (!source || source.length > 2048) return;
   if (source.length > 512 && !/\\begin\{(?:aligned|gathered)\}/.test(source)) return;
-  const tokens = source.match(/\\(?:[a-zA-Z]+|[\\,;:!])|\S/g) ?? [];
+  // Keep literal text together, including spaces. Outside it, skip only TeX whitespace.
+  const tokens = source.match(/\\text[ \t]*\{[^{}\\]*\}|\\(?:[a-zA-Z]+|[\\,;:!])|[^ \n\r\t]/gu) ?? [];
   let tex = source;
   let i = 0,
     complex = false;
@@ -188,6 +188,12 @@ export function formula(source, columns = 0) {
       }
       return `【${inner.text}】`;
     }
+    if (t.startsWith('\\text') && t.endsWith('}')) {
+      const literal = t.slice(t.indexOf('{') + 1, -1);
+      // No TeX metacharacters, control codes or line breaks inside a literal.
+      if (/[$%#&_^~\p{C}\p{Zl}\p{Zp}]/u.test(literal)) throw Error('invalid literal text');
+      return ` ${literal} `;
+    }
     if (t === '\\mathrm') return argument(depth).text;
     if (t === '\\left' || t === '\\right') {
       const delimiter = tokens[i++];
@@ -209,6 +215,8 @@ export function formula(source, columns = 0) {
         ? `(${ratio})`
         : ratio;
     }
+    if (!t.startsWith('\\') && !/^[a-zA-Z0-9+\-*/=<>.,():;!|]$/.test(t))
+      throw Error('invalid character');
     const label = t.startsWith('\\') ? symbols.get(t.slice(1)) : t;
     if (!label) throw Error('unknown symbol');
     return label === '*' ? '·' : label;

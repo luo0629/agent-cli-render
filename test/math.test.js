@@ -30,6 +30,35 @@ test('simple math flows as native text in prose and display blocks without reser
   assert.equal(p.byId.size, 0);
 });
 
+test('literal text in math keeps words and CJK readable across stream boundaries', () => {
+  check('$$x < 1 \\text{ when } y > 0$$', 'x < 1 when y > 0');
+  check('$$x < 1 \\text{时} y > 0$$', 'x < 1 时 y > 0');
+  check('If $a^2\\text{ is less than }b_1$.', 'If a² is less than b₁.');
+  check('\\[\\text{当} x < 1 \\text{时，} y > 0\\]', '当 x < 1 时， y > 0');
+  check('$$x < 1 \\quad y > 0$$', 'x < 1 y > 0');
+});
+
+test('math with literal text uses glyph paths when possible and readable rows otherwise', () => {
+  for (const protocol of ['kitty', 'sixel']) {
+    const p = new Pictures(wtCell, screen, { protocol });
+    const cfg = { ...defaults, picture: p.picture };
+    check('$$x < 1 \\text{时} y > 0$$', 'x < 1 时 y > 0', cfg);
+    const src = String.raw`\frac{1}{2}\text{ when }x > 0`;
+    const input = '$$' + src + '$$';
+    const output = render(input, cfg);
+    assert.match(output, /~\w+\.00~/);
+    check(input, output, cfg);
+    const item = p.bySource.get('math\0' + src);
+    assert.match(item.v.svg, /<path /);
+    assert.doesNotMatch(item.v.svg, /<text|<image/);
+    const chinese = input.replace(' when ', '当');
+    const fallback = render(chinese, defaults);
+    assert.match(fallback, /─+ 当 x > 0/);
+    check(chinese, fallback, cfg);
+    assert.equal(p.byId.size, 1);
+  }
+});
+
 test('streaming keeps code, escapes, currencies, and incomplete or unsupported math intact', () => {
   for (const input of [
     'Total: $5 and $10, or US$3.50. $100$; $PATH and $HOME',
@@ -246,6 +275,14 @@ test('invalid syntax never reaches typesetting, and too narrow displays retain f
     String.raw`\begin{aligned}x&=1\end{matrix}`,
     String.raw`\begin{matrix}1&\require{html}\end{matrix}`,
     String.raw`\boxed{\href{foo}{x}}`,
+    String.raw`x\text{\href{foo}{x}}`,
+    String.raw`x\text{\input{abc}}`,
+    String.raw`x\text{when`,
+    String.raw`x\text{a{b}}`,
+    String.raw`x\text{时}中`,
+    String.raw`x\text{a%}y`,
+    String.raw`x\text{a$b}`,
+    'x\\text{a\x1bb}',
     String.raw`\frac{1}{2}\def\x{1}`,
     String.raw`\boxed{\begin{aligned}&x\\[999pt]&y\end{aligned}}`,
     String.raw`\begin{aligned}&x\\[\input{abc}]&y\end{aligned}`,
