@@ -81,10 +81,13 @@ npm uninstall -g agent-cli-render  # 卸载
 
 ## 渲染示例
 
-表格按中英文和 Emoji 的实际终端宽度对齐；窗口较窄时自动转为字段列表，避免长句挤进窄列。（[示例源码](examples/showcase.md)）
+支持深浅主题自动切换的终端图表与数学公式总览；表格同样按中英文和 Emoji 的实际终端宽度对齐，窗口较窄时自动转为字段列表。（[示例源码](examples/showcase.md)）
 
 <p align="center">
-  <img src="docs/preview-zh.png" width="780" alt="">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/showcase-zh-dark.jpg">
+    <img src="docs/showcase-zh-light.jpg" width="760" alt="Agent CLI Render 渲染示例总览：流程图、数学公式、甘特图、XY 图、饼图、时序图与思维导图">
+  </picture>
 </p>
 
 > 图形模式支持常用流程图、时序图、类图、ER 图、状态图、XY 图与简单饼图；也支持简单甘特图和缩进思维导图。行内公式直接显示为 `E = mc²`；分式、求和、矩阵等独立公式在支持图形的终端中自动排版。

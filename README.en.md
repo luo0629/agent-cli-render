@@ -81,10 +81,13 @@ npm uninstall -g agent-cli-render  # Uninstall
 
 ## Example
 
-Tables align CJK, Latin, and emoji columns by true terminal width, and automatically switch to stacked field cards in narrow panes. ([Source](examples/showcase.en.md))
+Terminal diagram and math formula showcase with automatic light/dark theme switching. Tables also align CJK, Latin, and emoji columns by true terminal width, switching to stacked field cards in narrow panes. ([Source](examples/showcase.en.md))
 
 <p align="center">
-  <img src="docs/preview-en.png" width="780" alt="">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/showcase-zh-dark.jpg">
+    <img src="docs/showcase-zh-light.jpg" width="760" alt="Agent CLI Render showcase: flowchart, math formulas, Gantt chart, XY chart, pie chart, sequence diagram, and mind map">
+  </picture>
 </p>
 
 > Graphics mode supports common flowcharts, sequence, class, ER, state, XY, and simple pie diagrams. It also supports simple Gantt charts and indented mind maps. Inline math stays selectable as `E = mc²`. Terminals with graphics can typeset display equations with fractions, sums and matrices.
