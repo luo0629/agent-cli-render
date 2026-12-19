@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
+import { fontsAvailable } from '../src/art.js';
 import { defaults } from '../src/config.js';
 import { MarkdownStream, render } from '../src/stream.js';
 import { Pictures, wtCell } from '../src/graphics.js';
@@ -38,25 +39,155 @@ test('literal text in math keeps words and CJK readable across stream boundaries
   check('$$x < 1 \\quad y > 0$$', 'x < 1 y > 0');
 });
 
-test('math with literal text uses glyph paths when possible and readable rows otherwise', () => {
+function checkMathImage(p, src, hasText = false) {
+  const cfg = { ...defaults, picture: p.picture };
+  const input = `$$${src}$$`;
+  const output = render(input, cfg);
+  assert.match(output, /~\w+\.00~/, src);
+  check(input, output, cfg);
+  const item = p.bySource.get('math\0' + src);
+  assert.match(item.v.svg, /<path /);
+  assert.doesNotMatch(item.v.svg, /merror|<image|<use|<foreignObject|<script|<style/);
+  assert.equal(item.v.hasText, hasText);
+  if (hasText) assert.match(item.v.svg, /<text [^>]*font-family="sans-serif"/);
+  else assert.doesNotMatch(item.v.svg, /<text/);
+  const { pixels } = p.cache.get(item.id).image;
+  assert.ok(
+    pixels.some((value, i) => i % 4 === 3 && value > 0),
+    src,
+  );
+  assert.ok(p.band(item, 80, 0, item.rows).length > 0, src);
+  return item.v.svg;
+}
+
+test('math loads system fonts only for literal glyphs missing from the SVG paths', () => {
   for (const protocol of ['kitty', 'sixel']) {
     const p = new Pictures(wtCell, screen, { protocol });
     const cfg = { ...defaults, picture: p.picture };
     check('$$x < 1 \\text{时} y > 0$$', 'x < 1 时 y > 0', cfg);
-    const src = String.raw`\frac{1}{2}\text{ when }x > 0`;
-    const input = '$$' + src + '$$';
-    const output = render(input, cfg);
-    assert.match(output, /~\w+\.00~/);
-    check(input, output, cfg);
-    const item = p.bySource.get('math\0' + src);
-    assert.match(item.v.svg, /<path /);
-    assert.doesNotMatch(item.v.svg, /<text|<image/);
-    const chinese = input.replace(' when ', '当');
-    const fallback = render(chinese, defaults);
-    assert.match(fallback, /─+ 当 x > 0/);
-    check(chinese, fallback, cfg);
-    assert.equal(p.byId.size, 1);
+    checkMathImage(p, String.raw`\frac{1}{2}\text{ when }x > 0`);
+    for (const src of [
+      String.raw`\frac{1}{2}\text{当}x > 0`,
+      String.raw`\frac{a}{b} \text{当}`,
+      String.raw`\boxed{E = mc^2} \quad \text{当} x < 1 \text{ 时成立}`,
+    ]) {
+      const input = `$$${src}$$`;
+      const fallback = render(input, defaults);
+      assert.match(fallback, /当/);
+      assert.doesNotMatch(fallback, /[$\\]/);
+      if (src.includes('x > 0')) assert.match(fallback, /─+ 当 x > 0/);
+      check(input, fallback, { ...cfg, graphics: 'off' });
+      if (fontsAvailable()) assert.match(checkMathImage(p, src, true), />当<\/text>/);
+      else check(input, fallback, cfg);
+    }
   }
+});
+
+test('common inline and simple display math stays readable without images', () => {
+  const p = new Pictures(wtCell, screen);
+  const cfg = { ...defaults, picture: p.picture };
+  for (const [src, text] of [
+    [String.raw`P(A \mid B)`, 'P(A | B)'],
+    [String.raw`|x| + \left|y\right| + \|z\|`, '|x| + |y| + ‖z‖'],
+    [String.raw`x \in A \notin B \cup C \cap D \subset E`, 'x ∈ A ∉ B ∪ C ∩ D ⊂ E'],
+    [String.raw`\forall x \exists y`, '∀ x ∃ y'],
+    [String.raw`a \ne b`, 'a ≠ b'],
+    [String.raw`\varepsilon`, 'ε'],
+    [String.raw`\angle ABC = 90^\circ`, '∠ABC = 90°'],
+    [String.raw`f \circ g`, 'f ∘ g'],
+    [String.raw`50\%`, '50%'],
+    [String.raw`\{a\_b\ c\}`, '{a_b c}'],
+    [String.raw`a \equiv b \pmod{m}`, 'a ≡ b (mod m)'],
+    ["f'(x) = 2x", "f'(x) = 2x"],
+    ["f''(x)", "f''(x)"],
+  ]) {
+    check(`$${src}$`, text, cfg);
+    check(`$$${src}$$`, text, cfg);
+  }
+  check(
+    String.raw`$\mathbb{R}^n$, $\hat{y}$, $\mathcal{L}$, $x \in A$, $f'(x)$`,
+    "ℝⁿ, ŷ, L, x ∈ A, f'(x)",
+    cfg,
+  );
+  assert.equal(p.byId.size, 0);
+});
+
+test('complex math renders in both protocols and has a linear text fallback', () => {
+  const examples = [
+    [String.raw`\begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}`, '{ x², x ≥ 0; -x, x < 0 }'],
+    [String.raw`\binom{n}{k}`, 'binom(n, k)'],
+    [String.raw`\cfrac{1}{2}`, '1 / 2'],
+    [String.raw`\cfrac[c]{1}{2}`, '1 / 2'],
+    [String.raw`P(A \mid B) = \frac{P(B \mid A)P(A)}{P(B)}`, 'P(A | B) = P(B | A)P(A) / (P(B))'],
+    [String.raw`\mathbf{E}`, 'E'],
+    [String.raw`\mathbb{R}`, 'ℝ'],
+    [String.raw`\mathcal{L}`, 'L'],
+    [String.raw`\operatorname{softmax}(x)`, 'softmax(x)'],
+    [
+      String.raw`\mathbf{E}[\mathbb{R}] + \mathcal{L} + \operatorname{softmax}(x)`,
+      'E[ℝ] + L + softmax(x)',
+    ],
+    [
+      String.raw`\mathfrak{g} + \mathsf{T} + \mathtt{x} + \mathit{x} + \boldsymbol{x}`,
+      'g + T + x + x + x',
+    ],
+    [String.raw`\hat{y}`, 'y\u0302'],
+    [String.raw`\vec{v}`, 'v\u20d7'],
+    [String.raw`\overline{x}`, 'x\u0305'],
+    [String.raw`\underbrace{a+b}_{n}`, '(a + b)ₙ'],
+    [String.raw`\sqrt[3]{8}`, '∛8'],
+    [String.raw`\begin{align} a &= b \\ c &= d \end{align}`, 'a = b; c = d'],
+    [String.raw`\begin{align*} a &= b \\ c &= d \end{align*}`, 'a = b; c = d'],
+    [String.raw`\begin{array}{cc} a & b \\ c & d \end{array}`, '[[a, b], [c, d]]'],
+    [String.raw`\arg\max_\theta L(\theta)`, 'arg max_θ L(θ)'],
+    [String.raw`\operatorname*{arg\,max}\limits_\theta L(\theta)`, 'arg max_θ L(θ)'],
+  ];
+  for (const [src, text] of examples) {
+    check(`$${src}$`, text);
+    check(`$$${src}$$`, text, { ...defaults, mathRows: 1 });
+  }
+  for (const protocol of ['kitty', 'sixel']) {
+    const p = new Pictures(wtCell, screen, { protocol });
+    for (const [src] of examples) {
+      const svg = checkMathImage(p, src);
+      if (src.includes('<')) assert.match(svg, /&lt;/);
+    }
+  }
+});
+
+test('multiline environments preserve row and column bounds in text mode', () => {
+  const cases = String.raw`\begin{cases} x, & x > 0 \\ 0 \end{cases}`;
+  assert.deepEqual(formula(cases, 20).rows, ['{ x, x > 0', '0 }']);
+  assert.equal(formula(cases, 5).rows, undefined);
+  for (const name of ['align', 'align*', 'gather', 'gather*', 'split', 'multline', 'multline*']) {
+    const src = String.raw`\begin{${name}}a=b\\c=d\end{${name}}`;
+    assert.deepEqual(formula(src, 20).rows, ['a = b', 'c = d']);
+    assert.ok(formula(src.replace('a=b', 'x'.repeat(512))));
+  }
+  for (const name of ['equation', 'equation*']) {
+    const src = String.raw`\begin{${name}}a=b\end{${name}}`;
+    assert.deepEqual(formula(src, 20).rows, ['a = b']);
+    assert.equal(formula(src.replace('a=b', 'x'.repeat(512))), undefined);
+  }
+  for (const src of [
+    String.raw`\begin{array}{|l|cr|}1&2&3\\4&5&6\end{array}`,
+    String.raw`\begin{smallmatrix}1&2&3\\4&5&6\end{smallmatrix}`,
+  ])
+    assert.equal(formula(src).text, '[[1, 2, 3], [4, 5, 6]]');
+});
+
+test('roots, scalable delimiters and operator limits use bounded arguments', () => {
+  for (const [src, text] of [
+    [String.raw`\sqrt[4]{16}+\sqrt[n+1]{x}`, '∜16 + ⁿ⁺¹√x'],
+    [String.raw`\sqrt[k+1]{a+b}`, '(k + 1)√(a + b)'],
+    [String.raw`\left\langle x\right\rangle + \Bigl\lfloor y\Bigr\rfloor`, '⟨x⟩ + ⌊y⌋'],
+    [String.raw`\left.\frac{a}{b}\right|_0`, 'a / b|₀'],
+    [String.raw`\mathbb{RNZQCEPH}`, 'ℝℕℤℚℂ𝔼ℙℍ'],
+    [String.raw`\lim\limits_{x\to 0}\sin x`, 'lim_(x → 0) sin x'],
+    [String.raw`\bigcup\limits_{i=1}^n A_i`, '⋃(i = 1…n) Aᵢ'],
+    [String.raw`\scriptstyle\overbrace{x+y}^{2}`, '(x + y)²'],
+  ])
+    assert.equal(formula(src).text, text, src);
 });
 
 test('streaming keeps code, escapes, currencies, and incomplete or unsupported math intact', () => {
@@ -272,6 +403,31 @@ test('unwrap only whole equations and preserve legitimate TeX grouping', () => {
 test('invalid syntax never reaches typesetting, and too narrow displays retain full source', () => {
   for (const src of [
     String.raw`\begin{matrix}1&2\\3\end{matrix}`,
+    String.raw`\begin{array}{p{1cm}}a\end{array}`,
+    String.raw`\begin{array}{c@{x}c}a&b\end{array}`,
+    String.raw`\begin{array}{||}a\end{array}`,
+    String.raw`\begin{array}{ccccccccc}1&2&3&4&5&6&7&8&9\end{array}`,
+    String.raw`\begin{array}{||||||||||||||||||||c}x\end{array}`,
+    String.raw`\begin{array}{cc}a&b\\c\end{array}`,
+    String.raw`\begin{array}{cc}a\end{array}`,
+    String.raw`\begin{cases}x&y&z\end{cases}`,
+    String.raw`\begin{cases}1\\2\\3\\4\\5\\6\\7\\8\\9\end{cases}`,
+    String.raw`\begin{align*}x\end{align}`,
+    String.raw`\sqrt[\input{a}]{x}`,
+    String.raw`\sqrt[3&4]{x}`,
+    String.raw`\sqrt[]{x}`,
+    String.raw`\sqrt[[3]{x}`,
+    String.raw`\mathbf{E}[x`,
+    String.raw`\sqrt[3\\4]{x}`,
+    String.raw`\sqrt[3\end{array}]{x}`,
+    String.raw`\sqrt[3{x}`,
+    String.raw`\cfrac[99pt]{1}{2}`,
+    String.raw`\binom{n}`,
+    String.raw`\operatorname{\href{a}{b}}`,
+    String.raw`\operatorname{x}\limits_y`,
+    String.raw`\mathbb{\def\x{y}}`,
+    String.raw`\textbf{\input{a}}`,
+    String.raw`\Bigl\require{html}`,
     String.raw`\begin{aligned}x&=1\end{matrix}`,
     String.raw`\begin{matrix}1&\require{html}\end{matrix}`,
     String.raw`\boxed{\href{foo}{x}}`,

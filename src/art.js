@@ -421,7 +421,7 @@ export function raster(
   viewport = maxHeight,
   density = 1,
 ) {
-  if (!v.bitmap && !v.ink && !fontsAvailable()) return;
+  if (!v.bitmap && (!v.ink || v.hasText) && !fontsAvailable()) return;
   const limit = Math.min(1440, maxWidth);
   const height = Math.min(1920, maxHeight);
   const chain = !!v.layout;
@@ -454,7 +454,7 @@ export function raster(
   if (v.width * v.height * scale ** 2 * density ** 2 > 1440 * 1920) density = 1;
   const target = Math.floor(v.width * scale + 1e-7) * density;
   const renderer = new Resvg(v.svg, {
-    font: v.bitmap || v.ink ? { loadSystemFonts: false } : systemFonts,
+    font: v.bitmap || (v.ink && !v.hasText) ? { loadSystemFonts: false } : systemFonts,
     background: v.background,
     fitTo: { mode: 'width', value: target },
   });

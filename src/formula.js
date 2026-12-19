@@ -1,7 +1,16 @@
 import { pad, width } from './cells.js';
 
-const symbols = new Map(
-  Object.entries({
+const operators = new Map(
+  'arg max min sup inf dim ker deg gcd hom Pr det lim sin cos tan log ln exp sinh cosh tanh arcsin arccos arctan sec csc cot'
+    .split(' ')
+    .map((name) => [name, name]),
+);
+operators.set('limsup', 'lim sup');
+operators.set('liminf', 'lim inf');
+
+const symbols = new Map([
+  ...operators,
+  ...Object.entries({
     alpha: 'α',
     beta: 'β',
     gamma: 'γ',
@@ -32,7 +41,83 @@ const symbols = new Map(
     geq: '≥',
     gt: '>',
     lt: '<',
-    det: 'det',
+    zeta: 'ζ',
+    iota: 'ι',
+    kappa: 'κ',
+    xi: 'ξ',
+    upsilon: 'υ',
+    chi: 'χ',
+    varepsilon: 'ε',
+    varphi: 'φ',
+    vartheta: 'ϑ',
+    varrho: 'ϱ',
+    varsigma: 'ς',
+    varpi: 'ϖ',
+    Gamma: 'Γ',
+    Theta: 'Θ',
+    Lambda: 'Λ',
+    Xi: 'Ξ',
+    Pi: 'Π',
+    Upsilon: 'Υ',
+    Phi: 'Φ',
+    Psi: 'Ψ',
+    ne: '≠',
+    mid: '|',
+    nmid: '∤',
+    parallel: '∥',
+    perp: '⊥',
+    propto: '∝',
+    equiv: '≡',
+    cong: '≅',
+    sim: '∼',
+    simeq: '≃',
+    ll: '≪',
+    gg: '≫',
+    mp: '∓',
+    otimes: '⊗',
+    oplus: '⊕',
+    odot: '⊙',
+    star: '⋆',
+    ast: '∗',
+    dagger: '†',
+    ddagger: '‡',
+    circ: '∘',
+    angle: '∠',
+    bmod: 'mod',
+    in: '∈',
+    notin: '∉',
+    ni: '∋',
+    cup: '∪',
+    cap: '∩',
+    bigcup: '⋃',
+    bigcap: '⋂',
+    subset: '⊂',
+    supset: '⊃',
+    subseteq: '⊆',
+    supseteq: '⊇',
+    setminus: '∖',
+    emptyset: '∅',
+    varnothing: '∅',
+    forall: '∀',
+    exists: '∃',
+    nexists: '∄',
+    land: '∧',
+    lor: '∨',
+    lnot: '¬',
+    neg: '¬',
+    implies: '⟹',
+    iff: '⟺',
+    Rightarrow: '⇒',
+    Leftarrow: '⇐',
+    Leftrightarrow: '⇔',
+    leftarrow: '←',
+    gets: '←',
+    leftrightarrow: '↔',
+    mapsto: '↦',
+    models: '⊨',
+    vdash: '⊢',
+    top: '⊤',
+    bot: '⊥',
     neq: '≠',
     approx: '≈',
     infty: '∞',
@@ -41,7 +126,26 @@ const symbols = new Map(
     sum: '∑',
     prod: '∏',
     int: '∫',
-    lim: 'lim',
+    dots: '…',
+    vdots: '⋮',
+    ddots: '⋱',
+    prime: '′',
+    hbar: 'ℏ',
+    Re: 'ℜ',
+    Im: 'ℑ',
+    aleph: 'ℵ',
+    lfloor: '⌊',
+    rfloor: '⌋',
+    lceil: '⌈',
+    rceil: '⌉',
+    langle: '⟨',
+    rangle: '⟩',
+    '|': '‖',
+    '{': '{',
+    '}': '}',
+    '%': '%',
+    _: '_',
+    ' ': ' ',
     nabla: '∇',
     ell: 'ℓ',
     ldots: '…',
@@ -51,19 +155,37 @@ const symbols = new Map(
     ':': ' ',
     quad: ' ',
     qquad: ' ',
-    exp: 'exp',
     partial: '∂',
-    sin: 'sin',
-    cos: 'cos',
-    tan: 'tan',
-    log: 'log',
-    ln: 'ln',
+  }),
+]);
+const blackboard = { R: 'ℝ', N: 'ℕ', Z: 'ℤ', Q: 'ℚ', C: 'ℂ', E: '𝔼', P: 'ℙ', H: 'ℍ' };
+const accents = new Map(
+  Object.entries({
+    hat: '\u0302',
+    widehat: '\u0302',
+    tilde: '\u0303',
+    widetilde: '\u0303',
+    bar: '\u0304',
+    overline: '\u0305',
+    underline: '\u0332',
+    vec: '\u20d7',
+    dot: '\u0307',
+    ddot: '\u0308',
+    check: '\u030c',
+    acute: '\u0301',
+    grave: '\u0300',
+    breve: '\u0306',
   }),
 );
 const scripts = {
-  '^': ['0123456789+-=()ni', '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ'],
+  '^': ['0123456789+-=()ni∘', '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ°'],
   _: ['0123456789+-=()nikx', '₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₙᵢₖₓ'],
 };
+function script(type, value) {
+  const [plain, raised] = scripts[type];
+  const chars = [...value.replaceAll(' ', '')].map((ch) => raised[plain.indexOf(ch)]);
+  if (chars.every(Boolean)) return chars.join('');
+}
 const simple = (s) => /^(?:[a-zA-Zα-ωΑ-Ω]|[0-9]+)$/.test(s);
 const parens = (s) => (simple(s) ? s : `(${s})`);
 
@@ -90,9 +212,16 @@ function displayRows(parts, columns) {
 // macros, resource references or unbounded environments to the SVG engine.
 export function formula(source, columns = 0) {
   if (!source || source.length > 2048) return;
-  if (source.length > 512 && !/\\begin\{(?:aligned|gathered)\}/.test(source)) return;
+  if (
+    source.length > 512 &&
+    !/\\begin\{(?:aligned|gathered|align\*?|gather\*?|cases|array|split|multline\*?)\}/.test(source)
+  )
+    return;
   // Keep literal text together, including spaces. Outside it, skip only TeX whitespace.
-  const tokens = source.match(/\\text[ \t]*\{[^{}\\]*\}|\\(?:[a-zA-Z]+|[\\,;:!])|[^ \n\r\t]/gu) ?? [];
+  const tokens =
+    source.match(
+      /\\text(?:rm|bf|it|tt|sf)?[ \t]*\{[^{}\\]*\}|\\(?:[a-zA-Z]+|[\\,;:!%{}|_ ])|[^ \n\r\t]/gu,
+    ) ?? [];
   let tex = source;
   let i = 0,
     complex = false;
@@ -105,18 +234,34 @@ export function formula(source, columns = 0) {
     expect('}');
     return result;
   }
+  function brackets(depth) {
+    expect('[');
+    const result = sequence(depth + 1);
+    expect(']');
+    return result.text;
+  }
   function environment(depth, slot) {
     expect('{');
     let name = '';
     while (/^[a-zA-Z]$/.test(tokens[i])) name += tokens[i++];
+    if (tokens[i] === '*') name += tokens[i++];
     expect('}');
-    const aligned = name === 'aligned' || name === 'gathered';
-    if (!aligned && !['matrix', 'pmatrix', 'bmatrix', 'vmatrix', 'Vmatrix', 'Bmatrix'].includes(name))
+    const aligned = /^(?:aligned|gathered|align\*?|gather\*?|split|equation\*?|multline\*?)$/.test(name);
+    const cases = name === 'cases';
+    const rectangular = !aligned && !cases;
+    let cols;
+    if (name === 'array') {
+      expect('{');
+      let spec = '';
+      while (/^[lcr|]$/.test(tokens[i])) spec += tokens[i++];
+      expect('}');
+      cols = spec.replaceAll('|', '').length;
+      if (!cols || cols > 8 || spec.length > 20) throw Error('invalid array columns');
+    } else if (!aligned && !cases && !/^(?:[pbvVB]?matrix|smallmatrix)$/.test(name))
       throw Error('unsupported environment');
     const rows = [],
       lines = [],
       grid = [];
-    let cols;
     do {
       const row = [];
       do {
@@ -126,11 +271,11 @@ export function formula(source, columns = 0) {
         else row.push(sequence(depth + 1, aligned && !!slot));
       } while (tokens[i] === '&');
       cols ??= row.length;
-      if ((!aligned && row.length !== cols) || row.length > 8 || rows.length >= 8)
+      if ((rectangular && row.length !== cols) || row.length > (cases ? 2 : 8) || rows.length >= 8)
         throw Error('invalid grid');
       const values = row.map((cell) => cell.text);
-      if (!aligned) grid.push(values);
-      const line = values.join(aligned ? ' ' : ', ').trim();
+      if (rectangular) grid.push(values);
+      const line = values.join(rectangular ? ', ' : ' ').trim();
       rows.push(line);
       const cells = row.filter((cell) => cell.text);
       if (cells.length === 1 && cells[0].rows) lines.push(...cells[0].rows);
@@ -150,7 +295,12 @@ export function formula(source, columns = 0) {
     } while (true);
     expect('\\end');
     for (const ch of `{${name}}`) expect(ch);
-    if (slot && aligned && lines.every((line) => width(line) <= columns)) slot.lines = lines;
+    if (cases) {
+      lines[0] = '{ ' + lines[0];
+      lines[lines.length - 1] += ' }';
+    }
+    if (slot && !rectangular && lines.every((line) => width(line) <= columns)) slot.lines = lines;
+    if (cases) return '{ ' + rows.join('; ') + ' }';
     if (name === 'vmatrix' || name === 'Vmatrix') {
       const bar = name === 'vmatrix' ? '│' : '║';
       if (slot && rows.length === 3) {
@@ -174,9 +324,10 @@ export function formula(source, columns = 0) {
   }
   function atom(depth, slot) {
     if (tokens[i] === '{') return parens(group(depth).text);
+    if (tokens[i] === '[') return `[${brackets(depth)}]`;
     const t = tokens[i++];
-    if (!t || /^(?:[}&_^\[\]]|\\\\|\\end)$/.test(t)) throw Error('expected symbol');
-    if (/^\\(?:begin|boxed|sqrt|[dt]?frac|sum|prod|int|lim)$/.test(t)) complex = true;
+    if (!t || /^(?:[}&_^]|\\\\|\\end)$/.test(t)) throw Error('expected symbol');
+    if (/^\\(?:begin|boxed|sum|prod|int|lim|limsup|liminf|bigcup|bigcap)$/.test(t)) complex = true;
     if (t === '\\begin') return environment(depth, slot);
     if (t === '\\boxed') {
       const outer = !depth && (i === 1 || (i === 2 && tokens[0] === '\\displaystyle'));
@@ -194,16 +345,56 @@ export function formula(source, columns = 0) {
       if (/[$%#&_^~\p{C}\p{Zl}\p{Zp}]/u.test(literal)) throw Error('invalid literal text');
       return ` ${literal} `;
     }
-    if (t === '\\mathrm') return argument(depth).text;
-    if (t === '\\left' || t === '\\right') {
-      const delimiter = tokens[i++];
-      if (!(t === '\\left' ? ['(', '[', '|'] : [')', ']', '|']).includes(delimiter))
-        throw Error('invalid delimiter');
-      return delimiter;
+    if (/^\\(?:mathrm|mathbf|mathbb|mathcal|mathfrak|mathsf|mathtt|mathit|boldsymbol)$/.test(t)) {
+      const { text } = argument(depth);
+      if (t !== '\\mathrm' && t !== '\\mathit') complex = true;
+      if (t === '\\mathbb' && /^[RNZQCEPH]+$/.test(text))
+        return [...text].map((ch) => blackboard[ch]).join('');
+      return text;
     }
-    if (t === '\\!') return '';
-    if (t === '\\sqrt') return `√${parens(argument(depth).text)}`;
-    if (t === '\\frac' || t === '\\dfrac' || t === '\\tfrac') {
+    if (t === '\\operatorname') {
+      if (tokens[i] === '*') i++;
+      complex = true;
+      return group(depth).text;
+    }
+    if (t === '\\pmod') return ` (mod ${argument(depth).text})`;
+    const accent = accents.get(t.slice(1));
+    if (accent) {
+      complex = true;
+      const { text } = argument(depth);
+      return [...text].length === 1 ? text + accent : `${t.slice(1)}(${text})`;
+    }
+    if (t === '\\underbrace' || t === '\\overbrace') {
+      complex = true;
+      return parens(argument(depth).text);
+    }
+    if (/^\\(?:left|right|[bB]igg?[lr]?)$/.test(t)) {
+      const delimiter = tokens[i++];
+      if (delimiter === '.') return '';
+      if (['(', ')', '[', ']', '|'].includes(delimiter)) return delimiter;
+      if (!/^\\(?:[{}|]|[lr](?:angle|floor|ceil))$/.test(delimiter)) throw Error('invalid delimiter');
+      return symbols.get(delimiter.slice(1));
+    }
+    if (t === '\\!' || /^\\(?:display|text|script)style$/.test(t)) return '';
+    if (t === '\\sqrt') {
+      complex = true;
+      const root = tokens[i] === '[' ? brackets(depth) : '';
+      const body = parens(argument(depth).text);
+      if (root === '3') return `∛${body}`;
+      if (root === '4') return `∜${body}`;
+      return `${root && (script('^', root) || parens(root))}√${body}`;
+    }
+    if (/^\\[dt]?binom$/.test(t)) {
+      complex = true;
+      return `binom(${argument(depth).text}, ${argument(depth).text})`;
+    }
+    if (/^\\[dtc]?frac$/.test(t)) {
+      complex = true;
+      if (t === '\\cfrac' && tokens[i] === '[') {
+        i++;
+        if (!/^[lrc]$/.test(tokens[i++])) throw Error('invalid fraction alignment');
+        expect(']');
+      }
       const a = argument(depth),
         b = argument(depth);
       if (slot) slot.stack = [a.text, null, b.text];
@@ -211,11 +402,11 @@ export function formula(source, columns = 0) {
       // Keep the fraction together when the next atom multiplies or raises it.
       const next = tokens[i];
       return next &&
-        !['}', ')', '+', '-', '=', ',', '&', '\\\\', '\\end', '\\pm', '\\right'].includes(next)
+        !['}', ')', ']', '+', '-', '=', ',', '&', '\\\\', '\\end', '\\pm', '\\right'].includes(next)
         ? `(${ratio})`
         : ratio;
     }
-    if (!t.startsWith('\\') && !/^[a-zA-Z0-9+\-*/=<>.,():;!|]$/.test(t))
+    if (!t.startsWith('\\') && !/^[a-zA-Z0-9+\-*/=<>.,():;!|']$/.test(t))
       throw Error('invalid character');
     const label = t.startsWith('\\') ? symbols.get(t.slice(1)) : t;
     if (!label) throw Error('unknown symbol');
@@ -237,22 +428,32 @@ export function formula(source, columns = 0) {
       offset = end;
     }
     if (tokens[i] === '\\displaystyle') i++;
-    while (i < tokens.length && !['}', '&', '\\\\', '\\end'].includes(tokens[i])) {
+    while (i < tokens.length && !['}', ']', '&', '\\\\', '\\end'].includes(tokens[i])) {
+      const token = tokens[i];
+      const starred = token === '\\operatorname' && tokens[i + 1] === '*';
       const start = text.length;
       const slot = display ? {} : undefined;
-      if (tokens[i] === '\\left' && ++fences > 8) throw Error('too many delimiters');
-      if (tokens[i] === '\\right' && --fences < 0) throw Error('unmatched delimiter');
+      if (token === '\\left' && ++fences > 8) throw Error('too many delimiters');
+      if (token === '\\right' && --fences < 0) throw Error('unmatched delimiter');
       const a = atom(depth, slot);
-      if (slot?.lines && !start && (i === tokens.length || tokens[i] === '}'))
+      if (slot?.lines && !start && !fences && (i === tokens.length || tokens[i] === '}'))
         return { text: a, rows: slot.lines };
-      if (a === '(' || a === '[') level++;
-      if (a === ')' || a === ']') level--;
-      const operator = /^[+\-±=<>×·÷≤≥≈≠→/]$/.test(a);
-      if (!level && /^[+\-±=<>≤≥≈≠→]$/.test(a)) additive = true;
-      const unary = /^[+\-±]$/.test(a) && (!text || /[ (]$/.test(text));
-      text += operator && !unary ? ` ${a} ` : a;
+      if (token === '\\left' || token === '(') level++;
+      if (token === '\\right' || token === ')') level--;
+      const relation = token === '\\mid' || /^[=<>≤≥≈≠→∤∥⊥∈∉∋⊂⊃⊆⊇⟹⟺⇒⇐⇔←↔↦∝≡≅∼≃≪≫⊨⊢]$/.test(a);
+      const sign = /^[+\-±∓]$/.test(a);
+      const operator = relation || sign || /^[×·÷/∪∩∖⊗⊕⊙⋆∗∘∧∨]$/.test(a) || token === '\\bmod';
+      if (!level && (relation || sign || /^[∪∩∖∧∨]$/.test(a))) additive = true;
+      const unary = sign && (!text || /[ (]$/.test(text));
+      if (/^[∀∃∄]$/.test(a)) text += ` ${a} `;
+      else text += operator && !unary ? ` ${a} ` : a;
       const indices = new Map();
-      if (/^[∑∏∫]$/.test(a) && tokens[i] === '\\limits') i++;
+      const large = /^[∑∏∫⋃⋂]$/.test(a);
+      if (
+        (large || starred || /^\\(?:lim|limsup|liminf|max|min|sup|inf)$/.test(token)) &&
+        tokens[i] === '\\limits'
+      )
+        i++;
       while (tokens[i] === '^' || tokens[i] === '_') {
         const type = tokens[i++];
         if (indices.has(type)) throw Error('duplicate script');
@@ -260,7 +461,7 @@ export function formula(source, columns = 0) {
       }
       // Adjacent Unicode scripts make the upper bound look like an exponent
       // on the lower bound. Use a single range in linear text instead.
-      if (indices.size === 2 && /^[∑∏∫]$/.test(a)) {
+      if (indices.size === 2 && large) {
         text += `(${indices.get('_')}…${indices.get('^')}) `;
         if (display)
           stack(start, text.length - 1, [indices.get('^'), a, indices.get('_').replace(' = ', '=')]);
@@ -269,9 +470,8 @@ export function formula(source, columns = 0) {
       // A power on a fraction applies to the whole ratio, not its numerator.
       if (slot?.stack && !indices.size) stack(start, text.length, slot.stack);
       for (const [type, value] of indices) {
-        const [plain, raised] = scripts[type];
-        const chars = [...value.replaceAll(' ', '')].map((ch) => raised[plain.indexOf(ch)]);
-        if (chars.every(Boolean)) text += chars.join('');
+        const raised = script(type, value);
+        if (raised) text += raised;
         else {
           complex = true;
           if (a === 'e' && type === '^' && indices.size === 1)
@@ -279,7 +479,12 @@ export function formula(source, columns = 0) {
           else text += type + parens(value);
         }
       }
-      if (/^(?:[∑∏∫]|lim|sin|cos|tan|log|ln)$/.test(a)) text += ' ';
+      if (
+        large ||
+        ((operators.has(token.slice(1)) || token === '\\operatorname') &&
+          !['(', '[', '\\left'].includes(tokens[i]))
+      )
+        text += ' ';
     }
     if (parts.length) parts.push(text.slice(offset).trimEnd().replace(/ +/g, ' '));
     text = text.trim().replace(/ +/g, ' ');
