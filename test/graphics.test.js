@@ -106,6 +106,67 @@ test('login diagram contains colored nodes, anti-aliased labels, curved paths an
   );
 });
 
+test('xychart graphics keep themed series and text after CSS removal', () => {
+  const chart = `xychart-beta
+title "月度销量"
+x-axis [1月, 2月, 3月, 4月, 5月, 6月]
+y-axis "销量 (万件)" 0 --> 120
+bar [45, 62, 58, 81, 95, 110]
+line [45, 62, 58, 81, 95, 110]`;
+  for (const colors of [appearance('dark'), appearance('auto', '#0d1014'), appearance('light')]) {
+    const v = vector(chart, colors);
+    assert.doesNotMatch(v.svg, /<style|\sstyle=|var\(/);
+    const tag = (name) => v.svg.match(new RegExp(`<[^>]+ class="${name}"[^>]*>`))?.[0];
+    const bar = tag('xychart-bar xychart-color-0');
+    const line = tag('xychart-line xychart-color-1');
+    const fill = bar.match(/ fill="(#[0-9a-f]{6})"/)[1];
+    const [blue, teal] = colors.chart;
+    assert.notEqual(blue, teal);
+    assert.notEqual(fill, colors.bg);
+    assert.notEqual(fill, blue);
+    assert.ok(bar.includes(`stroke="${blue}"`));
+    assert.ok(line.includes(`stroke="${teal}"`));
+    assert.match(line, /fill="none"/);
+    assert.match(tag('xychart-line-shadow xychart-color-1'), /fill="none"/);
+    const dot = tag('xychart-dot xychart-color-1');
+    assert.ok(dot.includes(`fill="${teal}"`) && dot.includes(`stroke="${colors.bg}"`));
+    assert.ok(tag('xychart-legend-line xychart-color-1').includes(`stroke="${teal}"`));
+    for (const [role, key] of [
+      ['title', '_text'],
+      ['axis-title', '_text-sec'],
+      ['label', '_text-muted'],
+      ['grid', '_inner-stroke'],
+    ])
+      assert.ok(tag(`xychart-${role}`).includes(`fill="${colors[key]}"`), role);
+
+    const image = raster(v, 980, 720);
+    const counts = new Map();
+    let bright = 0;
+    const { pixels } = image;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const rgb = pixels.readUIntBE(i, 3);
+      counts.set(rgb, (counts.get(rgb) ?? 0) + 1);
+      if (0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2] > 140) bright++;
+    }
+    const count = (hex) => counts.get(parseInt(hex.slice(1), 16)) ?? 0;
+    assert.equal(count('#000000'), 0);
+    assert.ok(count(fill) > 10000 && count(blue) > 200 && count(teal) > 200);
+    if (colors.name === 'dark') assert.ok(bright > 1000);
+    assert.equal(decode(encode(image)).width, image.width);
+  }
+});
+
+test('horizontal xycharts reuse series colors for legend swatches and wrap the palette', () => {
+  const colors = appearance('dark');
+  const lines = 'line [1, 2, 3]\n'.repeat(colors.chart.length);
+  const { svg } = vector('xychart horizontal\nbar [3, 2, 1]\n' + lines, colors);
+  const bars = svg.match(/<(?:path|rect) [^>]*class="xychart-bar xychart-color-0"[^>]*>/g);
+  assert.equal(bars.length, 4);
+  for (const bar of bars) assert.ok(bar.includes(`stroke="${colors.chart[0]}"`));
+  const last = svg.match(/<path [^>]*class="xychart-line [^"]+"[^>]*>/g).at(-1);
+  assert.ok(last.includes(`stroke="${colors.chart[0]}"`));
+});
+
 test('graphical parsing is bounded, with no external images or untrusted controls', () => {
   for (const bad of [
     'flowchart LR\nA[<image href="file:///X"/>]',

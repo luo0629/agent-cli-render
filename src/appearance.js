@@ -42,6 +42,7 @@ const dark = {
   decision: ['#392f22', '#cda669', '#f1f5fa'],
   success: ['#173632', '#6db5a9', '#f1f5fa'],
   error: ['#39252b', '#c78994', '#f1f5fa'],
+  chart: ['#60a5fa', '#2dd4bf', '#fbbf24', '#c084fc', '#fb7185', '#38bdf8', '#a3e635', '#94a3b8'],
   heading: ['#8bc5ff', '#70dec8', '#c1b2ff'],
 };
 const light = {
@@ -62,6 +63,7 @@ const light = {
   error: ['#fee2e2', '#bd7680', '#722c38'],
   decision: ['#fff5d9', '#d78a15', '#7b4302'],
   success: ['#ddf9ee', '#14a27a', '#055b48'],
+  chart: ['#2563eb', '#0d9488', '#d97706', '#9333ea', '#e11d48', '#0891b2', '#65a30d', '#475569'],
   heading: ['#1257a5', '#046859', '#6942a6'],
 };
 export function appearance(theme = 'auto', background, env = process.env) {
@@ -72,6 +74,17 @@ export function appearance(theme = 'auto', background, env = process.env) {
   const palette = name === 'light' ? light : dark;
   return { ...palette, name, bg: bg || palette.bg };
 }
+export function barFill(color, theme) {
+  const bg = channels(theme.bg);
+  const weight = theme.name === 'dark' ? 0.32 : 0.24;
+  return (
+    '#' +
+    channels(color)
+      .map((c, i) => hex(bg[i] + (c - bg[i]) * weight))
+      .join('')
+  );
+}
+
 // Keep semantic fills subdued even if generated Mermaid uses bright classDef
 // or style overrides. Read color attributes only, never infer status from text.
 export function nodePalette(shape, style, theme) {

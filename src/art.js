@@ -1,4 +1,4 @@
-import { appearance, nodePalette } from './appearance.js';
+import { appearance, barFill, nodePalette } from './appearance.js';
 import { Resvg } from '@resvg/resvg-js';
 import sixel from 'sixel';
 import { renderMermaidSVG, parseMermaid } from 'beautiful-mermaid';
@@ -246,6 +246,38 @@ function styleFlow(svg, graph, colors) {
     });
   });
 }
+// Materialize the chart's CSS as presentation attributes before finishVector strips styles.
+function styleXYChart(svg, colors) {
+  const labels = {
+    grid: { fill: colors['_inner-stroke'], stroke: 'none', opacity: 0.65 },
+    label: { fill: colors['_text-muted'] },
+    'axis-title': { fill: colors['_text-sec'] },
+    title: { fill: colors._text },
+  };
+  const series = colors.chart.map((stroke) => {
+    const line = { fill: 'none', stroke, 'stroke-width': 2.5, 'stroke-linecap': 'round' };
+    return {
+      bar: { fill: barFill(stroke, colors), stroke, 'stroke-width': 1.5 },
+      'legend-line': line,
+      line: { ...line, 'stroke-linejoin': 'round' },
+      'line-shadow': { ...line, 'stroke-linejoin': 'round', 'stroke-width': 5, opacity: 0.14 },
+      dot: { fill: stroke, stroke: colors.bg, 'stroke-width': 2 },
+    };
+  });
+  return svg.replace(
+    /<(?:circle|path|rect|line|text)\b[^>]* class="xychart-([\w-]+)(?: xychart-color-(\d+))?"[^>]*>/g,
+    (tag, role, index) => {
+      const attrs = index === undefined ? labels[role] : series[index % series.length][role];
+      if (!attrs) return tag;
+      const paint = Object.entries(attrs)
+        .filter(([key]) => !tag.includes(` ${key}="`))
+        .map(([key, value]) => ` ${key}="${value}"`)
+        .join('');
+      return tag.replace(/\/?>$/, paint + '$&');
+    },
+  );
+}
+
 export function vector(src, colors = appearance('light')) {
   // Only render generated, self-contained vector primitives. No user SVGs, resources or CSS.
   if (
@@ -290,6 +322,7 @@ export function vector(src, colors = appearance('light')) {
       renderMermaidSVG(code, { padding: 9, nodeSpacing: 34, layerSpacing: 22, font });
     svg = layout(src);
     if (flow) svg = styleFlow(retryLayout(flow, svg, layout), flow, colors);
+    else if (/^xychart(?:-beta)?$/.test(kind)) svg = styleXYChart(svg, colors);
   }
   return finishVector(svg, colors, flow);
 }

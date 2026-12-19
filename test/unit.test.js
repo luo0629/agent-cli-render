@@ -67,6 +67,46 @@ test('additional Mermaid families', () => {
     assert.ok(out.startsWith('```text') && out.includes(label), out);
   }
 });
+test('xycharts omit only the axis title that the character renderer skips', () => {
+  const chart = `xychart-beta
+title "月度销量"
+x-axis [1月, 2月, 3月, 4月, 5月, 6月]
+y-axis "销量 (万件)" 0 --> 120
+bar [45, 62, 58, 81, 95, 110]
+line [45, 62, 58, 81, 95, 110]`;
+  for (const source of [
+    chart,
+    chart.replace('销量 (万件)', '销量（万件）'),
+    chart.replace('销量 (万件)', '销售额 (€) 📈'),
+    `xychart-beta
+title "月度销量"
+x-axis "月份" [1月, 2月, 3月]
+y-axis "单位" 0 --> 10
+bar [2, 5, 8]`,
+  ]) {
+    const out = fmt(md(source), {}, 76);
+    assert.match(out, /^```text/);
+    assert.doesNotMatch(out, /```mermaid/);
+    for (const label of ['月度销量', '1月', '2月', '3月', '█']) assert.ok(out.includes(label), out);
+    if (source.includes('月份')) assert.match(out, /月份/);
+    narrow(out, 76);
+  }
+  const horizontal = chart
+    .replace('xychart-beta', 'xychart horizontal')
+    .replace('销量 (万件)', '销售额 (€)')
+    .replace('x-axis ', 'x-axis "月份" ');
+  const out = fmt(md(horizontal), {}, 76);
+  assert.match(out, /^```text/);
+  assert.match(out, /销售额 \(€\)/);
+  assert.match(out, /6月/);
+  narrow(out, 76);
+
+  // Clipping a visible title or category must still preserve the original source.
+  for (const label of ['月度销量', '1月']) {
+    const input = md(chart.replace(label, '长'.repeat(70) + '末'));
+    assert.equal(fmt(input), input);
+  }
+});
 test('unknown syntax, quoted examples and open fences preserved exactly', () => {
   for (const src of [
     md('sankey-beta\nA,B,1'),

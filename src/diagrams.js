@@ -96,11 +96,26 @@ function branches(g, w, limit) {
 // The library sizes characters by JS length. Use equal-cell-width placeholders
 // for wide graphemes so that restoring them does not move any connectors.
 function characterGraph(src, w) {
-  if (src.length > 3000 || src.split('\n').length > 60 || /\p{Extended_Pictographic}/u.test(src)) return;
+  if (src.length > 3000 || src.split('\n').length > 60) return;
+  // The ASCII renderer prints only the bottom axis title. Keep the range and category labels.
+  const chart = /^\s*xychart(?:-beta)?\b(.*)/.exec(src);
+  if (chart) {
+    const omitted = /\bhorizontal\b/i.test(chart[1]) ? 'x' : 'y';
+    src = src.replace(/^[ \t]*([xy])-axis[ \t]+"[^"\n]*"/gm, (title, axis) =>
+      axis === omitted ? axis + '-axis ""' : title,
+    );
+  }
+  if (/\p{Extended_Pictographic}/u.test(src)) return;
   const chars = new Map();
   let id = 0;
   const proxy = src.replace(/[^\x00-\x7f]/gu, (ch) => {
-    if (width(ch) !== 2) throw Error('unsupported display width');
+    const cells = width(ch);
+    if (chart && cells === 1 && ch.length === 1) {
+      // Single-cell symbols already fit the chart canvas. Still check that they survive.
+      chars.set(ch, ch);
+      return ch;
+    }
+    if (cells !== 2) throw Error('unsupported display width');
     let code;
     do {
       if (id >= 676) throw Error('too many symbols');
