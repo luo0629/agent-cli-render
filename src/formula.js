@@ -240,6 +240,20 @@ export function formula(source, columns = 0) {
     expect(']');
     return result.text;
   }
+  function enclosed(depth, open) {
+    expect(open);
+    const parts = [sequence(depth + 1, false, true)];
+    while (tokens[i] === ',') {
+      i++;
+      parts.push(sequence(depth + 1, false, true));
+    }
+    const close = tokens[i++];
+    if (close !== ')' && close !== ']') throw Error('unmatched delimiter');
+    // Only a two-endpoint interval may mix round and square delimiters.
+    const expected = open === '(' ? ')' : ']';
+    if (close !== expected && parts.length !== 2) throw Error('mismatched delimiter');
+    return `${open}${parts.map((p) => p.text).join(',')}${close}`;
+  }
   function environment(depth, slot) {
     expect('{');
     let name = '';
@@ -324,7 +338,7 @@ export function formula(source, columns = 0) {
   }
   function atom(depth, slot) {
     if (tokens[i] === '{') return parens(group(depth).text);
-    if (tokens[i] === '[') return `[${brackets(depth)}]`;
+    if (tokens[i] === '(' || tokens[i] === '[') return enclosed(depth, tokens[i]);
     const t = tokens[i++];
     if (!t || /^(?:[}&_^]|\\\\|\\end)$/.test(t)) throw Error('expected symbol');
     if (/^\\(?:begin|boxed|sum|prod|int|lim|limsup|liminf|bigcup|bigcap)$/.test(t)) complex = true;
@@ -406,18 +420,16 @@ export function formula(source, columns = 0) {
         ? `(${ratio})`
         : ratio;
     }
-    if (!t.startsWith('\\') && !/^[a-zA-Z0-9+\-*/=<>.,():;!|']$/.test(t))
-      throw Error('invalid character');
+    if (!t.startsWith('\\') && !/^[a-zA-Z0-9+\-*/=<>.,:;!|']$/.test(t)) throw Error('invalid character');
     const label = t.startsWith('\\') ? symbols.get(t.slice(1)) : t;
     if (!label) throw Error('unknown symbol');
     return label === '*' ? '·' : label;
   }
-  function sequence(depth, display = false) {
+  function sequence(depth, display = false, stopOnComma = false) {
     if (depth > 8) throw Error('too deep');
     const parts = [];
     let offset = 0;
     let text = '',
-      level = 0,
       fences = 0,
       additive = false;
     function stack(start, end, rows) {
@@ -428,7 +440,11 @@ export function formula(source, columns = 0) {
       offset = end;
     }
     if (tokens[i] === '\\displaystyle') i++;
-    while (i < tokens.length && !['}', ']', '&', '\\\\', '\\end'].includes(tokens[i])) {
+    while (
+      i < tokens.length &&
+      !['}', ')', ']', '&', '\\\\', '\\end'].includes(tokens[i]) &&
+      !(stopOnComma && !fences && tokens[i] === ',')
+    ) {
       const token = tokens[i];
       const starred = token === '\\operatorname' && tokens[i + 1] === '*';
       const start = text.length;
@@ -438,12 +454,10 @@ export function formula(source, columns = 0) {
       const a = atom(depth, slot);
       if (slot?.lines && !start && !fences && (i === tokens.length || tokens[i] === '}'))
         return { text: a, rows: slot.lines };
-      if (token === '\\left' || token === '(') level++;
-      if (token === '\\right' || token === ')') level--;
       const relation = token === '\\mid' || /^[=<>≤≥≈≠→∤∥⊥∈∉∋⊂⊃⊆⊇⟹⟺⇒⇐⇔←↔↦∝≡≅∼≃≪≫⊨⊢]$/.test(a);
       const sign = /^[+\-±∓]$/.test(a);
       const operator = relation || sign || /^[×·÷/∪∩∖⊗⊕⊙⋆∗∘∧∨]$/.test(a) || token === '\\bmod';
-      if (!level && (relation || sign || /^[∪∩∖∧∨]$/.test(a))) additive = true;
+      if (!fences && (relation || sign || /^[∪∩∖∧∨]$/.test(a))) additive = true;
       const unary = sign && (!text || /[ (]$/.test(text));
       if (/^[∀∃∄]$/.test(a)) text += ` ${a} `;
       else text += operator && !unary ? ` ${a} ` : a;

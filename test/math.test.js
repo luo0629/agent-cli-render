@@ -87,6 +87,22 @@ test('common inline and simple display math stays readable without images', () =
   const p = new Pictures(wtCell, screen);
   const cfg = { ...defaults, picture: p.picture };
   for (const [src, text] of [
+    [String.raw`\theta \in [0, 2\pi)`, 'θ ∈ [0,2π)'],
+    [String.raw`x \in (0,1]`, 'x ∈ (0,1]'],
+    [String.raw`x \in [0,\infty)`, 'x ∈ [0,∞)'],
+    [String.raw`x \in (-\infty,0]`, 'x ∈ (-∞,0]'],
+    [
+      String.raw`\alpha + \beta = \gamma, \quad \theta \in [0, 2\pi), \quad \Delta x \approx \lambda`,
+      'α + β = γ, θ ∈ [0,2π), Δx ≈ λ',
+    ],
+    [String.raw`x \in [a,b) \cup (c,d]`, 'x ∈ [a,b) ∪ (c,d]'],
+    ['[f(x), g(x))', '[f(x),g(x))'],
+    ['((a+b)/2, 1]', '((a + b) / 2,1]'],
+    ['(-2, -1]', '(-2,-1]'],
+    ['[f(x,y), z)', '[f(x,y),z)'],
+    [String.raw`[f\left(x,y\right), z)`, '[f(x,y),z)'],
+    ['(x, y, z)', '(x,y,z)'],
+    ['[0, 1]', '[0,1]'],
     [String.raw`P(A \mid B)`, 'P(A | B)'],
     [String.raw`|x| + \left|y\right| + \|z\|`, '|x| + |y| + ‖z‖'],
     [String.raw`x \in A \notin B \cup C \cap D \subset E`, 'x ∈ A ∉ B ∪ C ∩ D ⊂ E'],
@@ -115,6 +131,10 @@ test('common inline and simple display math stays readable without images', () =
 test('complex math renders in both protocols and has a linear text fallback', () => {
   const examples = [
     [String.raw`\begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}`, '{ x², x ≥ 0; -x, x < 0 }'],
+    [String.raw`f: [0,1) \to \mathbb{R}`, 'f:[0,1) → ℝ'],
+    [String.raw`P(X \in (0, 1]) = \frac{1}{2}`, 'P(X ∈ (0,1]) = 1 / 2'],
+    [String.raw`\int_{[0, 2\pi)} \sin x\,dx`, '∫_([0,2π)) sin x dx'],
+    [String.raw`[\frac{1}{2}, 1)`, '[1 / 2,1)'],
     [String.raw`\binom{n}{k}`, 'binom(n, k)'],
     [String.raw`\cfrac{1}{2}`, '1 / 2'],
     [String.raw`\cfrac[c]{1}{2}`, '1 / 2'],
@@ -400,6 +420,30 @@ test('unwrap only whole equations and preserve legitimate TeX grouping', () => {
   assert.equal(formula(String.raw`\int\limits_0^1 x\,\mathrm d x=\sqrt\pi`).text, '∫(0…1) x dx = √π');
 });
 
+test('mismatched, empty and unclosed delimiters preserve the original math source', () => {
+  for (const src of [
+    '(a+b]',
+    '[a+b)',
+    '[a, b, c)',
+    '(a, b, c]',
+    '[a, )',
+    '(, b]',
+    '[a,,b)',
+    '[f(a,b))',
+    '(a+b',
+    'a+b)',
+    'a+b]',
+    '('.repeat(9) + 'x' + ')'.repeat(9),
+    String.raw`\mathbf{E}[x`,
+    String.raw`\frac{1}{2`,
+    String.raw`\sqrt[3,4){8}`,
+  ]) {
+    assert.equal(formula(src), undefined, src);
+    check(`$${src}$`, `$${src}$`);
+    check(`$$${src}$$`, `$$${src}$$`);
+  }
+});
+
 test('invalid syntax never reaches typesetting, and too narrow displays retain full source', () => {
   for (const src of [
     String.raw`\begin{matrix}1&2\\3\end{matrix}`,
@@ -417,7 +461,6 @@ test('invalid syntax never reaches typesetting, and too narrow displays retain f
     String.raw`\sqrt[3&4]{x}`,
     String.raw`\sqrt[]{x}`,
     String.raw`\sqrt[[3]{x}`,
-    String.raw`\mathbf{E}[x`,
     String.raw`\sqrt[3\\4]{x}`,
     String.raw`\sqrt[3\end{array}]{x}`,
     String.raw`\sqrt[3{x}`,
