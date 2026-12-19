@@ -106,15 +106,15 @@ test('login diagram contains colored nodes, anti-aliased labels, curved paths an
   );
 });
 
-test('xychart graphics keep themed series and text after CSS removal', () => {
-  const chart = `xychart-beta
+const sales = `xychart-beta
 title "月度销量"
 x-axis [1月, 2月, 3月, 4月, 5月, 6月]
 y-axis "销量 (万件)" 0 --> 120
 bar [45, 62, 58, 81, 95, 110]
 line [45, 62, 58, 81, 95, 110]`;
+test('xychart graphics keep themed series and text after CSS removal', () => {
   for (const colors of [appearance('dark'), appearance('auto', '#0d1014'), appearance('light')]) {
-    const v = vector(chart, colors);
+    const v = vector(sales, colors);
     assert.doesNotMatch(v.svg, /<style|\sstyle=|var\(/);
     const tag = (name) => v.svg.match(new RegExp(`<[^>]+ class="${name}"[^>]*>`))?.[0];
     const bar = tag('xychart-bar xychart-color-0');
@@ -167,8 +167,7 @@ test('horizontal xycharts reuse series colors for legend swatches and wrap the p
   assert.ok(last.includes(`stroke="${colors.chart[0]}"`));
 });
 
-test('Gantt renders the issue #4 schedule, calendar ticks and milestones in both themes', () => {
-  const source = `gantt
+const schedule = `gantt
 title 复杂甘特图
 dateFormat YYYY-MM-DD
 axisFormat %m-%d
@@ -180,9 +179,10 @@ section 开发
 核心模块 :crit, dev1, after des2, 7d
 里程碑评审 :milestone, m1, after dev1, 0d
 上线准备 :dev2, after m1, 3d`;
+test('Gantt renders the issue #4 schedule, calendar ticks and milestones in both themes', () => {
   for (const theme of ['dark', 'light']) {
     const colors = appearance(theme);
-    const chart = vector(source, colors);
+    const chart = vector(schedule, colors);
     assert.match(chart.svg, /12-21.*12-25.*01-14/);
     assert.match(chart.svg, /<line [^>]*stroke-dasharray="2 3"/);
     assert.match(chart.svg, /<polygon [^>]*stroke-width="1.5"/);
@@ -193,6 +193,181 @@ section 开发
     const decoded = decode(encode(image));
     assert.equal(decoded.width, image.width);
     assert.equal(decoded.height, image.height);
+  }
+});
+
+const sequence = `sequenceDiagram
+actor U as User
+participant C as Client
+participant A as API
+participant S as Auth
+participant D as Store
+participant L as Log
+U->>C: Sign in
+C->>+A: Request
+A->>S: Validate
+S->>D: Lookup
+D-->>S: Record
+S->>S: Verify
+alt Valid
+S-->>A: Token
+A->>L: Record success
+L-->>A: Saved
+else Denied
+S-->>A: Error
+A->>L: Record failure
+end
+A-->>-C: Result
+Note over C,A: Session
+C->>A: Refresh
+A->>S: Check
+S-->>A: Status
+C-->>U: Display`;
+const mindmap = `mindmap
+  root((Release))
+    Build
+      Test
+    Publish`;
+
+test('preview and overlay center narrow graphics and leave wide charts flush with the marker', async () => {
+  const screen = { columns: 110, rows: 40 };
+  for (const protocol of ['sixel', 'kitty']) {
+    const p = new Pictures(wtCell, screen, { protocol });
+    const prefix = protocol === 'kitty' ? '\x1b_G' : '\x1bP';
+    for (const [code, narrow] of [
+      [src, true],
+      [mindmap, true],
+      [schedule, false],
+      [sales, false],
+    ]) {
+      const markers = p.picture(code, 102).split('\n').slice(1, -1);
+      const item = p.bySource.get(code);
+      const { image } = p.cache.get(item.id);
+      const cells = Math.ceil(image.width / wtCell.width);
+      const pad = narrow ? Math.floor((110 - cells) / 2) : 0;
+      assert.equal(p.offset(item, 110), pad);
+      assert.equal(pad > 0, narrow);
+      const preview = p.preview(markers.join('\n'));
+      const shift = pad ? `\x1b[${pad}C` : '';
+      assert.ok(preview.includes(`\x1b[${item.rows}A${shift}${prefix}`));
+      if (!narrow) assert.doesNotMatch(preview, /\x1b\[\d+C/);
+
+      const term = new xterm.Terminal({ cols: 110, rows: 40, allowProposedApi: true });
+      await write(term, '\x1b[?1049h' + markers.map((m) => '  ' + m).join('\r\n'));
+      const overlay = new Overlay(p);
+      const frame = overlay.draw(term);
+      const col = 3 + (narrow ? Math.floor((107 - cells) / 2) : 0);
+      for (let i = 0; i < item.rows; i++) {
+        assert.ok(frame.includes(`\x1b[${i + 1};3H\x1b[107X`));
+        assert.deepEqual(overlay.occupied.get(i), { x: 2, cols: 107, marker: markers[i] });
+        if (i % (p.tileRows || item.rows) === 0 && i * wtCell.height < image.height)
+          assert.ok(frame.includes(`\x1b[${i + 1};${col}H${prefix}`));
+      }
+      term.dispose();
+    }
+  }
+});
+
+test('centering uses unrounded logical pixels with a strict 60% cutoff', () => {
+  const p = new Pictures(wtCell, screen);
+  const item = { id: 'test' };
+  assert.equal(p.offset(item, 110), 0);
+  for (const [width, expected] of [
+    [1319, 22],
+    [1320, 0],
+    [1321, 0],
+  ]) {
+    p.remember(item, 1100, { width, density: 2 });
+    assert.equal(p.offset(item, 110), expected);
+  }
+});
+
+test('compact sequences preserve actor, loop, note and block geometry', () => {
+  const { svg, height } = vector(sequence);
+  const values = (tag, attr) =>
+    [...tag.matchAll(new RegExp(` ${attr}="([\\d.]+)"`, 'g'))].map((m) => +m[1]);
+  const near = (actual, expected) =>
+    assert.ok(Math.abs(actual - expected) < 0.001, `${actual} ≠ ${expected}`);
+  assert.equal(svg.match(/<g class="actor"/g).length, 6);
+  assert.match(svg, /<g transform="translate\([\d.]+,14\) scale\(1\.5\)"/);
+  assert.match(svg, /<text [^>]*y="66"[^>]*>User<\/text>/);
+  assert.match(svg, /<rect [^>]*y="12"[^>]*height="40"/);
+  assert.match(svg, /<defs>[\s\S]*<polygon points="0 0, 8 2.5, 0 5"/);
+  for (const [line] of svg.matchAll(/<line class="lifeline"[^>]*>/g)) {
+    assert.equal(values(line, 'y1')[0], 52);
+    near(values(line, 'y2')[0], height - 12);
+  }
+  const messages = [...svg.matchAll(/<g class="message"[^>]*>[\s\S]*?<\/g>/g)];
+  assert.equal(messages.length, 16);
+  for (const [group] of messages) {
+    const [label] = values(group, 'y');
+    if (group.includes('data-self="true"')) {
+      const [top, right, bottom, left] = [...group.matchAll(/,([\d.]+)/g)].map((m) => +m[1]);
+      assert.equal(top, right);
+      assert.equal(bottom, left);
+      near(bottom - top, 20);
+      near(label - top, 10);
+    } else {
+      const [arrow] = values(group, 'y1');
+      assert.equal(values(group, 'y2')[0], arrow);
+      near(arrow - label, 10);
+    }
+  }
+  const [block] = svg.match(/<g class="block"[^>]*>[\s\S]*?<\/g>/);
+  const [border, tab, title, divider] = values(block, 'y');
+  assert.equal(tab, border);
+  assert.equal(values(block, 'height')[1], 18);
+  near(title - tab, 9);
+  near(divider - values(block, 'y1')[0], 14);
+  const [activation] = svg.match(/<rect class="activation"[^>]*>/);
+  near(values(activation, 'y')[0], values(messages[1][0], 'y1')[0]);
+  near(values(activation, 'y')[0] + values(activation, 'height')[0], values(messages[11][0], 'y1')[0]);
+  const [note] = svg.match(/<g class="note"[^>]*>[\s\S]*?<\/g>/);
+  const ys = [...note.matchAll(/,([\d.]+)/g)].map((m) => +m[1]);
+  near(ys[2] - ys[1], 6);
+  near(ys[3] - ys[0], 23);
+  near(values(note, 'y')[0], (ys[0] + ys[3]) / 2);
+  assert.ok(ys[3] < values(messages[12][0], 'y')[0] - 6);
+});
+
+test('all diagram families render in both themes across screen and cell sizes', () => {
+  const charts = [
+    src,
+    sequence,
+    `classDiagram
+Order --> Product`,
+    `erDiagram
+CUSTOMER ||--o{ ORDER : places`,
+    mindmap,
+    `pie title Services
+"API" : 3
+"Web" : 2`,
+    schedule,
+    sales,
+  ];
+  for (const theme of ['dark', 'light']) {
+    for (const cell of [wtCell, { width: 8, height: 16 }]) {
+      for (const [columns, rows] of [
+        [110, 40],
+        [80, 30],
+        [160, 50],
+      ]) {
+        const p = new Pictures(cell, { columns, rows }, { theme });
+        for (const code of charts) {
+          const context = `${code.split('\n')[0]} ${theme} ${columns}×${rows} at ${cell.width}×${cell.height}`;
+          assert.ok(p.picture(code, columns - 8), context);
+          const item = p.bySource.get(code);
+          assert.doesNotMatch(item.v.svg, /NaN|undefined|Infinity/, context);
+          const { image } = p.cache.get(item.id);
+          assert.ok(image.width > 0 && image.width <= (columns - 8) * cell.width, context);
+          assert.ok(image.height > 0 && image.height <= item.rows * cell.height, context);
+          if (code === sequence && columns === 110 && cell.height === 20) {
+            assert.ok(item.rows <= 28, context);
+            assert.ok((image.width / item.v.width) * item.v.fontSize >= 12.4, context);
+          }
+        }
+      }
+    }
   }
 });
 
@@ -326,8 +501,10 @@ test('paint only visible rows, preserve input cursor, skip unchanged frames and 
   const b = term.buffer.active;
   const frame = layer.draw(term);
   assert.ok(frame.endsWith(`\x1b[${b.cursorY + 1};${b.cursorX + 1}H`));
-  assert.match(frame, /\x1b\[1;3H\x1bP0;1;q/);
-  assert.ok(decode(frame.match(/\x1bP.*?\x1b\\/)[0]).height <= 6 * 20);
+  const tile = decode(frame.match(/\x1bP.*?\x1b\\/)[0]);
+  const pad = Math.floor((term.cols - 3 - Math.ceil(tile.width / wtCell.width)) / 2);
+  assert.ok(pad > 0 && frame.includes(`\x1b[1;${3 + pad}H\x1bP0;1;q`));
+  assert.ok(tile.height <= 6 * 20);
   assert.equal(layer.draw(term), '');
   await write(term, '\x1b[3;1H\x1b[2KApproval?');
   assert.equal(layer.draw(term).match(/\x1bP/g).length, 2);
@@ -471,12 +648,14 @@ test('tall login and authentication diagrams stay graphical, including across of
   assert.equal(p.byId.size, 3);
   const preview = p.preview(rendered.replace(/^```text\n([\s\S]*?)\n```(?=\r?$)/gm, '$1'));
   assert.doesNotMatch(preview, /~[0-9a-f]{10}\.00~|提交认证请求|提示验证失败/);
-  const chunks = [...preview.matchAll(/\x1b7\x1b\[(\d+)A(\x1bP[^\x1b]+\x1b\\)\x1b8/g)];
+  const chunks = [...preview.matchAll(/\x1b7\x1b\[(\d+)A(?:\x1b\[(\d+)C)?(\x1bP[^\x1b]+\x1b\\)\x1b8/g)];
   for (const item of p.byId.values()) {
-    const full = decode(p.band(item, 112, 0, item.rows));
+    const full = decode(p.band(item, screen.columns, 0, item.rows));
+    const pad = p.offset(item, screen.columns);
     let first = 0;
     while (first < item.rows) {
-      const [, n, band] = chunks.shift();
+      const [, n, shift, band] = chunks.shift();
+      assert.equal(shift, pad ? String(pad) : undefined);
       assert.ok(+n <= screen.rows - 2);
       const image = decode(band);
       const offset = first * wtCell.height * full.width * 4;
@@ -492,6 +671,16 @@ test('tall login and authentication diagrams stay graphical, including across of
   }
   assert.equal(chunks.length, 0);
   assert.ok([...p.byId.values()].slice(1).every((item) => item.rows > screen.rows));
+});
+
+test('the 17-node decision chart stays readable in 30 rows on a 110×40 screen', () => {
+  const code = sample('branches').split('```')[1].slice('mermaid\n'.length).trim();
+  const p = new Pictures(wtCell, { columns: 110, rows: 40 });
+  assert.ok(p.picture(code, 102));
+  const [item] = p.byId.values();
+  const { image } = p.cache.get(item.id);
+  assert.ok((image.width / item.v.width) * item.v.fontSize >= 14);
+  assert.ok(item.rows <= 30);
 });
 
 test('decision charts follow screen height and terminal text size, without a larger overflow mode', () => {
@@ -567,7 +756,8 @@ test('scroll bottom to center to clipped top and back: every visible pixel, even
   const overlay = new Overlay(p);
   for (const top of [39, 7, 7, -1, -5, 7, 39]) {
     const first = Math.max(0, -top),
-      count = Math.min(41 - top, markers.length) - first;
+      // Leave the last three rows for the prompt and status.
+      count = Math.min(mirror.rows - 3 - top, markers.length) - first;
     const same =
       top === 7 &&
       overlay.occupied.has(7) &&
@@ -583,10 +773,11 @@ test('scroll bottom to center to clipped top and back: every visible pixel, even
     const frame = `\x1b[?2026h${changes}\x1b[44;3H输入\x1b[?2026l`;
     await write(mirror, frame);
     const painted = overlay.compose(mirror, frame, false);
-    const tiles = [...painted.matchAll(/\x1b\[(\d+);3H(\x1bP[^\x1b]+\x1b\\)/g)];
+    const tiles = [...painted.matchAll(/\x1b\[(\d+);(\d+)H(\x1bP[^\x1b]+\x1b\\)/g)];
     assert.ok(tiles.length);
     let offset = first * 20;
-    for (const [, row, data] of tiles) {
+    for (const [, row, col, data] of tiles) {
+      assert.equal(+col, 3 + p.offset(item, mirror.cols - 3));
       assert.equal((+row - 1 - top) * 20, offset);
       const img = decode(data);
       assert.ok(img.height <= 180);

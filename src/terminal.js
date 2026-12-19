@@ -201,6 +201,7 @@ export class Overlay {
         // a partial six-pixel band in the middle would leave a blank seam.
         const step = this.pictures.tileRows || count;
         data = '';
+        let shift = 0;
         for (let i = first; i < first + count; ) {
           const n = Math.min(first + count - i, step);
           const bytes = this.pictures.band(item, cols, i, n, placement);
@@ -208,7 +209,8 @@ export class Overlay {
             data = undefined;
             break;
           }
-          if (bytes) data += move(y + i - first, x) + bytes;
+          if (i === first) shift = this.pictures.offset?.(item, cols) ?? 0;
+          if (bytes) data += move(y + i - first, x + shift) + bytes;
           i += n;
         }
       } catch {

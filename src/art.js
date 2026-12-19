@@ -310,6 +310,122 @@ function styleXYChart(svg, colors) {
   );
 }
 
+// beautiful-mermaid separates the sequence into groups. Move the contents
+// of each row together, resizing only the spans that connect different rows.
+function compactSequence(svg) {
+  const lifeline = /<line class="lifeline"[^>]* y1="([\d.]+)"[^>]* y2="([\d.]+)"/.exec(svg);
+  const view = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
+  if (!lifeline || !view || !(+view[2] > 0 && +view[2] <= 12000)) return svg;
+
+  const actorBottom = +lifeline[1];
+  const actorTop = actorBottom - 40; // SEQ.actorHeight, including for icon-only headers.
+  const topTrim = Math.min(18, Math.max(0, actorTop - 12));
+  const stick = /<g class="actor"[^>]* data-type="actor">/.test(svg);
+  const headerEnd = actorBottom + (stick ? 20 : 0);
+  // Notes occupy the whole interval between their top and bottom edges.
+  // Compressing that interval would push the next label into the fold.
+  const notes = [...svg.matchAll(/<g class="note"[^>]*>\s*<polygon points="([^"]+)"/g)].map(
+    ([, points]) => {
+      const ys = points.split(' ').map((p) => +p.split(',')[1]);
+      return [Math.min(...ys), Math.max(...ys)];
+    },
+  );
+  function at(y) {
+    if (y <= headerEnd) return y - topTrim;
+    let gap = y - headerEnd;
+    for (const [start, end] of notes) gap -= Math.max(0, Math.min(end, y) - start);
+    return y - topTrim - gap * (1 - 0.68);
+  }
+  // A block can end exactly at the bottom of a 20px self-message loop.
+  // Leave clearance for its return arrow when the border moves up.
+  const loopEnds = new Map();
+  for (const [, y] of svg.matchAll(/<polyline points="[\d.]+,([\d.]+)/g))
+    loopEnds.set(+y + 20, at(+y) + 25);
+  let maxContentY = headerEnd - topTrim;
+
+  function shift(group, dy) {
+    const move = (y) => {
+      const value = +y + dy;
+      maxContentY = Math.max(maxContentY, value);
+      return value;
+    };
+    return group.replace(/<(?:rect|line|text|tspan|polygon|polyline|g transform)\b[^>]*>/g, (tag) =>
+      tag
+        .replace(/ (y[12]?)="([\d.]+)"/g, (_, key, y) => ` ${key}="${move(y)}"`)
+        .replace(
+          /points="([^"]+)"/,
+          (_, points) => `points="${points.replace(/,([\d.]+)/g, (_, y) => ',' + move(y))}"`,
+        )
+        .replace(/translate\(([^,]+),([\d.]+)\)/, (_, x, y) => `translate(${x},${move(y)})`),
+    );
+  }
+
+  function span(rect, activation = false) {
+    const y = +/ y="([\d.]+)"/.exec(rect)[1];
+    const h = +/ height="([\d.]+)"/.exec(rect)[1];
+    const top = at(y);
+    const bottom = activation ? at(y + h) : (loopEnds.get(y + h) ?? at(y + h));
+    const height = Math.max(activation ? 12 : 0, bottom - top);
+    maxContentY = Math.max(maxContentY, top + height);
+    return rect.replace(/ y="[^"]+"/, ` y="${top}"`).replace(/ height="[^"]+"/, ` height="${height}"`);
+  }
+
+  function block(group) {
+    // The tab and each divider label follow their own anchor.
+    let dy;
+    return group.replace(/<(rect|text|tspan|line)\b[^>]*>/g, (tag, kind) => {
+      if (kind === 'rect' && dy === undefined) {
+        const y = +/ y="([\d.]+)"/.exec(tag)[1];
+        dy = at(y) - y;
+        return span(tag);
+      }
+      if (kind === 'line') {
+        const y = +/ y1="([\d.]+)"/.exec(tag)[1];
+        dy = at(y) - y;
+      }
+      return shift(tag, dy);
+    });
+  }
+
+  // Only top-level groups close at the start of a line. This includes
+  // the nested icon in a stick actor and leaves arrow definitions alone.
+  const blocks = [];
+  const body = svg
+    .replace(/<rect class="activation"[^>]*>/g, (rect) => span(rect, true))
+    .replace(/<g class="(actor|message|note|block)"[^>]*>[\s\S]*?^<\/g>/gm, (group, kind) => {
+      if (kind === 'actor') return shift(group, -topTrim);
+      if (kind === 'block') {
+        blocks.push(block(group));
+        return '';
+      }
+      const anchor =
+        kind === 'note'
+          ? /<text [^>]* y="([\d.]+)"/
+          : /<line [^>]* y1="([\d.]+)"|<polyline points="[\d.]+,([\d.]+)/;
+      const match = anchor.exec(group);
+      if (!match) return group;
+      const y = +(match[1] ?? match[2]);
+      return shift(group, at(y) - y);
+    });
+  const bottom = Math.min(at(+lifeline[2]), Math.max(headerEnd - topTrim + 20, maxContentY + 14));
+  const height = bottom + 12;
+  return (
+    body
+      // Paint the tabs above lifelines and activations so header text stays visible.
+      .replace(/<g class="(?:actor|message|note)"/, (tag) => blocks.join('\n') + '\n' + tag)
+      .replace(/<line class="lifeline"[^>]*>/g, (tag) =>
+        tag
+          .replace(/ y1="[^"]+"/, ` y1="${actorBottom - topTrim}"`)
+          .replace(/ y2="[^"]+"/, ` y2="${bottom}"`),
+      )
+      .replace(/<svg [^>]*>/, (tag) =>
+        tag
+          .replace(view[0], `viewBox="0 0 ${view[1]} ${height}"`)
+          .replace(/ height="[^"]+"/, ` height="${height}"`),
+      )
+  );
+}
+
 export function vector(src, colors = appearance('light')) {
   // Only render generated, self-contained vector primitives. No user SVGs, resources or CSS.
   if (
@@ -354,6 +470,7 @@ export function vector(src, colors = appearance('light')) {
       renderMermaidSVG(code, { padding: 9, nodeSpacing: 34, layerSpacing: 22, font });
     svg = layout(src);
     if (flow) svg = styleFlow(retryLayout(flow, svg, layout), flow, colors);
+    else if (kind === 'sequenceDiagram') svg = compactSequence(svg);
     else if (/^xychart(?:-beta)?$/.test(kind)) svg = styleXYChart(svg, colors);
   }
   return finishVector(svg, colors, flow);
@@ -410,7 +527,9 @@ function compactFlow(v, viewport) {
     if (prev && prev[1] >= top) prev[1] = Math.max(bottom, prev[1]);
     else spans.push([top, bottom]);
   }
-  const roomy = Math.min(1, Math.max(0, (viewport - 400) / 500));
+  // Keep diamonds tight through the 34-row viewport, where the minimum
+  // readable font size already uses nearly the entire height budget.
+  const roomy = Math.min(1, Math.max(0, (viewport - 500) / 400));
   const normal = v.decisions === 1 ? 0.77 : 0.63 + 0.065 * roomy;
   const tight = v.decisions === 1 ? 0.65 : 0.29 + 0.06 * roomy;
   function at(y) {
@@ -471,6 +590,8 @@ export function raster(
     (chain ? limit : limit * 0.78) / v.width,
     viewport / v.height,
   );
+  // Rounding the output width down must not round a minimum-size label below its floor.
+  const readable = v.ink ? 0.62 * em : Math.ceil(0.62 * em * v.width) / v.width;
   const scale = v.bitmap
     ? Math.min(zoom, limit / v.width, height / v.height, viewport / v.height)
     : Math.min(
@@ -478,9 +599,12 @@ export function raster(
         limit / v.width,
         // The rasterizer rounds pixel height; keep the same width on cache rebuild.
         (height + 0.499 / density) / v.height,
-        Math.max(0.8, Math.max(0.62 * em, preferred) * zoom),
+        Math.max(0.8, Math.max(readable, preferred) * zoom),
       );
-  if (v.bitmap ? scale * v.width < 1 : scale < 0.8) return;
+  // Wide charts can fit small cells at the same size relative to terminal
+  // text. Keep the normal cutoff for equations and standard-size cells.
+  const minScale = v.ink ? 0.8 : Math.min(0.8, Math.max(2 / 3, cellHeight / 24));
+  if (v.bitmap ? scale * v.width < 1 : scale < minScale) return;
   // Scale the vector paths, never interpolate a finished low-resolution bitmap.
   // Keep large frames within the original rasterizer's allocation budget.
   if (v.width * v.height * scale ** 2 * density ** 2 > 1440 * 1920) density = 1;

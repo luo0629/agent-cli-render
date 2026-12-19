@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
+import xterm from '@xterm/headless';
 import { fontsAvailable } from '../src/art.js';
 import { defaults } from '../src/config.js';
 import { MarkdownStream, render } from '../src/stream.js';
 import { Pictures, wtCell } from '../src/graphics.js';
-import { compactRows } from '../src/terminal.js';
+import { compactRows, Overlay } from '../src/terminal.js';
 import { formula } from '../src/formula.js';
 
 const screen = { columns: 100, rows: 32 };
@@ -333,6 +334,39 @@ test('all five display equations render in both protocols, including constraints
   for (const env of ['vmatrix', 'Vmatrix', 'Bmatrix']) {
     assert.ok(formula(`\\begin{${env}}a&b\\\\c&d\\end{${env}}`));
     assert.equal(formula(`\\begin{${env}}a&b\\\\c\\end{${env}}`), undefined);
+  }
+});
+
+test('display equations center by logical cell width in preview and live overlays', async () => {
+  const equation = String.raw`\frac{-b\pm\sqrt{b^2-4ac}}{2a}`;
+  for (const protocol of ['sixel', 'kitty']) {
+    const prefix = protocol === 'kitty' ? '\x1b_G' : '\x1bP';
+    for (const theme of ['dark', 'light']) {
+      for (const cell of [wtCell, { width: 8, height: 16 }]) {
+        for (const [columns, rows] of [
+          [110, 40],
+          [80, 30],
+          [160, 50],
+        ]) {
+          const p = new Pictures(cell, { columns, rows }, { protocol, theme });
+          const block = p.picture(equation, columns - 8, 'math');
+          assert.ok(block);
+          const [item] = p.byId.values();
+          const { image } = p.cache.get(item.id);
+          const cells = Math.ceil(image.width / (cell.width * (protocol === 'kitty' ? 2 : 1)));
+          const pad = Math.floor((columns - cells) / 2);
+          assert.ok(pad > 0);
+          assert.equal(p.offset(item, columns), pad);
+          const markers = block.split('\n').slice(1, -1);
+          assert.ok(p.preview(markers.join('\n')).includes(`\x1b[${item.rows}A\x1b[${pad}C${prefix}`));
+          const term = new xterm.Terminal({ cols: columns, rows, allowProposedApi: true });
+          await new Promise((resolve) => term.write(markers.map((m) => '  ' + m).join('\r\n'), resolve));
+          const col = 3 + Math.floor((columns - 3 - cells) / 2);
+          assert.ok(new Overlay(p).draw(term).includes(`\x1b[1;${col}H${prefix}`));
+          term.dispose();
+        }
+      }
+    }
   }
 });
 

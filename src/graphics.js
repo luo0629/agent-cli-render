@@ -189,7 +189,7 @@ export class Pictures {
     // Leave space for the composer and surrounding prose. Use the same
     // policy on first paint, cache misses and width / height changes.
     const height = this.cell.height;
-    const viewport = Math.max(1, this.screen.rows - 6) * height * 0.7;
+    const viewport = Math.max(1, this.screen.rows - 2) * height * 0.78;
     const hiDpi = v.ink && this.protocol === 'kitty' && height <= 24;
     const image = raster(v, limit, slots * height - 5, this.scale, height, viewport, hiDpi ? 2 : 1);
     if (image && v.ink) {
@@ -265,6 +265,16 @@ export class Pictures {
     const data = cached.bands.get(key);
     return this.protocol === 'kitty' ? transmitKitty(data, placement, this.passthrough) : data;
   }
+  // Measure the raster selected by band() in logical terminal pixels.
+  offset(item, cols) {
+    const image = this.cache.get(item.id)?.image;
+    if (!image) return 0;
+    const { width } = this.cell;
+    const pixels = image.columns ? image.columns * width : image.width / (image.density ?? 1);
+    if (pixels >= cols * width * 0.6) return 0;
+    const occupied = image.columns ?? Math.ceil(pixels / width);
+    return Math.max(0, Math.floor((cols - occupied) / 2));
+  }
   // Offline preview is linear: reserve the space before positioning the cursor.
   preview(text) {
     return text.replace(
@@ -280,7 +290,9 @@ export class Pictures {
         for (let first = 0; first < item.rows; first += step) {
           const count = Math.min(step, item.rows - first);
           const data = this.band(item, this.screen.columns, first, count);
-          result += '\r\n'.repeat(count) + `\x1b7\x1b[${count}A` + data + '\x1b8';
+          const pad = this.offset(item, this.screen.columns);
+          result +=
+            '\r\n'.repeat(count) + `\x1b7\x1b[${count}A${pad ? `\x1b[${pad}C` : ''}` + data + '\x1b8';
         }
         return result;
       },
