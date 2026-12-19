@@ -81,7 +81,7 @@ npm uninstall -g agent-cli-render  # Uninstall
 
 ## Example
 
-Terminal diagram and math formula showcase with automatic light/dark theme switching. Tables also align CJK, Latin, and emoji columns by true terminal width, switching to stacked field cards in narrow panes. ([Source](examples/showcase.en.md))
+Terminal diagram and math formula showcase with automatic light/dark theme switching. Tables also align CJK, Latin, and emoji columns by true terminal width, switching to stacked field cards in narrow panes.
 
 <p align="center">
   <picture>

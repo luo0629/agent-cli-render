@@ -81,7 +81,7 @@ npm uninstall -g agent-cli-render  # 卸载
 
 ## 渲染示例
 
-支持深浅主题自动切换的终端图表与数学公式总览；表格同样按中英文和 Emoji 的实际终端宽度对齐，窗口较窄时自动转为字段列表。（[示例源码](examples/showcase.md)）
+支持深浅主题自动切换的终端图表与数学公式总览；表格同样按中英文和 Emoji 的实际终端宽度对齐，窗口较窄时自动转为字段列表。
 
 <p align="center">
   <picture>
