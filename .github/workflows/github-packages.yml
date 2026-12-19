@@ -56,16 +56,15 @@ jobs:
           npmjs=https://registry.npmjs.org/
           for i in $(seq 1 36); do
             latest=$(npm view agent-cli-render@latest version --registry="$npmjs" --prefer-online --fetch-retries=4 || true)
-            if [ "$latest" = "$VERSION" ]; then
+            if [ "$latest" = "$VERSION" ] && npm pack "agent-cli-render@$VERSION" --registry="$npmjs" --prefer-online --ignore-scripts; then
               break
             fi
             if [ "$i" -eq 36 ]; then
-              echo "Timed out waiting for agent-cli-render@latest to reach $VERSION (got: $latest)" >&2
+              echo "Timed out waiting for agent-cli-render@$VERSION on npm (latest: $latest)" >&2
               exit 1
             fi
             sleep 5
           done
-          npm pack "agent-cli-render@$VERSION" --registry="$npmjs" --prefer-online --ignore-scripts
           tar -xzf "agent-cli-render-$VERSION.tgz"
           cd package
           node --input-type=module <<'JS'
