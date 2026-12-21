@@ -24,5 +24,5 @@
 ## GitHub Packages
 
 - npm 和 GitHub Release 成功后，`github-packages.yml` 自动同步到 `@luo0629/agent-cli-render`。只有此任务拥有 `packages: write`，使用运行时的 `GITHUB_TOKEN`，无需配置个人令牌。首次发布后在包的 **Package settings → Change visibility** 确认是否公开。
-- 同步使用 npm 上已发布的通用包。仅当 npm 的 `latest` 与 GitHub 最新正式 Release 版本一致时才创建新版本。仅在临时目录改包名与发布地址，重新打包后逐文件核对，不修改项目的 `package.json` 或用户安装命令。
+- 自动同步直接使用本次 CI 已验证并发布至 npm 的通用包（`npm-package`），不等待 npm 的 `latest` 刷新。手动补发时，只有 npm 的 `latest` 与 GitHub 最新正式 Release 版本一致才从 npm 下载。两种方式都会校验包名、版本和仓库地址，在临时目录改包名与发布地址，重新打包后逐文件核对。
 - 如果同步失败，原有 npm 和 Release 不受影响。在 **Actions → Mirror latest release to GitHub Packages → Run workflow** 选择 `main` 单独补发。已存在的版本会跳过，不需要推送标签或升级版本。

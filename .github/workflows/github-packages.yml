@@ -47,8 +47,13 @@ jobs:
           fi
           grep -q 'E404' lookup-error || { cat lookup-error >&2; exit 1; }
           echo 'publish=true' >> "$GITHUB_OUTPUT"
-      - name: Repack the published npm archive, not the working tree
-        if: steps.release.outputs.publish == 'true'
+      - name: Download the exact archive published by this run
+        if: steps.release.outputs.publish == 'true' && github.event_name == 'push'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: npm-package
+      - name: Fetch the latest npm archive for a manual sync
+        if: steps.release.outputs.publish == 'true' && github.event_name == 'workflow_dispatch'
         env:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
@@ -65,6 +70,12 @@ jobs:
             fi
             sleep 5
           done
+      - name: Repack and verify the release archive
+        if: steps.release.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
           tar -xzf "agent-cli-render-$VERSION.tgz"
           cd package
           node --input-type=module <<'JS'
