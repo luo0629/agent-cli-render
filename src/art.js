@@ -1,15 +1,23 @@
+import { fileURLToPath } from 'node:url';
 import { appearance, barFill, nodePalette } from './appearance.js';
 import { Resvg } from '@resvg/resvg-js';
 import sixel from 'sixel';
-import { renderMermaidSVG, parseMermaid } from 'beautiful-mermaid';
+import { renderMermaidSVG } from 'beautiful-mermaid';
+import { normalizeMermaid } from './mermaid-compat.js';
 import { retryLayout } from './flow-layout.js';
-import { pathOrder } from './diagrams.js';
+import { longChain, pathOrder } from './diagrams.js';
 import { width, wrap } from './cells.js';
 import { formatDate, parseGantt } from './gantt.js';
 
 // Use the host font database, including its fallback faces for mixed scripts.
 const font = 'sans-serif';
 const systemFonts = { loadSystemFonts: true };
+// Color-only system fonts may have no outlines usable by the SVG renderer.
+// Load the bundled monochrome face only for diagrams that actually need it.
+const emojiFonts = {
+  ...systemFonts,
+  fontFiles: [fileURLToPath(new URL('./fonts/NotoEmoji.ttf', import.meta.url))],
+};
 let hasFonts;
 export function fontsAvailable() {
   // A fontless host silently produces empty labels instead of a render error.
@@ -431,9 +439,12 @@ export function vector(src, colors = appearance('light')) {
   if (
     src.length > 6000 ||
     src.split('\n').length > 90 ||
-    /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|@\{|^\s*click\s|url\s*\(|<\/?[a-z]|@import/im.test(src)
+    /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|@\{|^\s*click\s|url\s*\(|@import/im.test(src)
   )
     return;
+  const compat = normalizeMermaid(src);
+  src = compat.source;
+  if (/<\/?[a-z]/i.test(src)) return;
   const kind = src.trim().split(/[\s;]/)[0];
   let svg, flow;
   if (kind === 'mindmap') svg = mindTree(src, colors);
@@ -447,7 +458,7 @@ export function vector(src, colors = appearance('light')) {
     )
       return;
     if (kind === 'graph' || kind === 'flowchart') {
-      const graph = parseMermaid(src);
+      const graph = compat.graph;
       const edges = src.replace(/\[[^\]\n]*\]/g, '').match(/-->|-\.->|==>|---/g) || [];
       if (
         !graph.nodes.size ||
@@ -458,20 +469,23 @@ export function vector(src, colors = appearance('light')) {
         return;
       const list = pathOrder(graph);
       if (
+        !compat.changed &&
         list?.length >= 5 &&
         graph.direction === 'LR' &&
         list.every((n) => n.shape === 'rectangle' && !n.caption) &&
         !/(?:style|classDef|linkStyle)\s|:::/.test(src)
       )
         return workflow(list, colors);
+      if (list?.length >= longChain) return;
       flow = graph;
     }
     const layout = (code) =>
       renderMermaidSVG(code, { padding: 9, nodeSpacing: 34, layerSpacing: 22, font });
     svg = layout(src);
-    if (flow) svg = styleFlow(retryLayout(flow, svg, layout), flow, colors);
+    if (flow) svg = styleFlow(compat.changed ? svg : retryLayout(flow, svg, layout), flow, colors);
     else if (kind === 'sequenceDiagram') svg = compactSequence(svg);
     else if (/^xychart(?:-beta)?$/.test(kind)) svg = styleXYChart(svg, colors);
+    if (svg && compat.decorate) svg = compat.decorate(svg);
   }
   return finishVector(svg, colors, flow);
 }
@@ -609,8 +623,18 @@ export function raster(
   // Keep large frames within the original rasterizer's allocation budget.
   if (v.width * v.height * scale ** 2 * density ** 2 > 1440 * 1920) density = 1;
   const target = Math.floor(v.width * scale + 1e-7) * density;
-  const renderer = new Resvg(v.svg, {
-    font: v.bitmap || (v.ink && !v.hasText) ? { loadSystemFonts: false } : systemFonts,
+  const emoji = !v.bitmap && !v.ink && /\p{RGI_Emoji}/v.test(v.svg);
+  const svg = emoji
+    ? v.svg.replace(/>[^<>]*</g, (text) =>
+        text.replace(/\p{RGI_Emoji}/gv, '<tspan font-family="Noto Emoji">$&</tspan>'),
+      )
+    : v.svg;
+  const renderer = new Resvg(svg, {
+    font: emoji
+      ? emojiFonts
+      : v.bitmap || (v.ink && !v.hasText)
+        ? { loadSystemFonts: false }
+        : systemFonts,
     background: v.background,
     fitTo: { mode: 'width', value: target },
   });

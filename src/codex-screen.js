@@ -90,7 +90,7 @@ export function codexScreen(cfg) {
         if (src.length > 4096) continue;
         const painted = [];
         options.tableRow =
-          styles && first.startsWith('|')
+          styles && (first.startsWith('|') || alertStart.test(first))
             ? (text, runs) => {
                 painted.push(styles.preview(text, runs));
                 return text;

@@ -172,7 +172,7 @@ bar [2, 5, 8]`,
 });
 test('unknown syntax, quoted examples and open fences preserved exactly', () => {
   for (const src of [
-    md('sankey-beta\nA,B,1'),
+    md('unknown-diagram\nA,B,1'),
     graph.slice(0, -1),
     '````markdown\n' + sample + '\n````',
     '```js\n' + table + '\n```',

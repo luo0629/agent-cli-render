@@ -90,7 +90,9 @@ Terminal diagram and math formula showcase with automatic light/dark theme switc
   </picture>
 </p>
 
-> Graphics mode supports common flowcharts, sequence, class, ER, state, XY, and simple pie diagrams. It also supports simple Gantt charts and indented mind maps. Inline math stays selectable as `E = mc²`. Terminals with graphics can typeset display equations with fractions, sums and matrices.
+- **Graphics** cover common flowcharts, sequence, class, ER, state and XY diagrams, simple pies and Gantt charts, and indented mind maps. Diagram labels use a bundled monochrome font for emoji.
+- **Structured text** covers user journeys, timelines, Git histories, quadrants, Sankey flows, block diagrams, Kanban boards, architecture diagrams and radar charts. Long chains can display as compact paths. Set `diagramSource: "below"` to keep the source visible.
+- **Math and alerts** support multiple integrals, labeled arrows, stacked expressions and common chemical equations. Inline math stays selectable. Graphics terminals can typeset display equations. Alert boxes align bold text, code and links by visible width.
 
 ## Common Commands
 

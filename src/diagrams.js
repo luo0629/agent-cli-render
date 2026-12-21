@@ -1,6 +1,13 @@
 import { parseMermaid, renderMermaidASCII } from 'beautiful-mermaid';
 import { fenced, pad, width, wrap } from './cells.js';
 import { formatDate, parseGantt } from './gantt.js';
+import { structuredDiagram } from './structured-diagrams.js';
+import { normalizeMermaid } from './mermaid-compat.js';
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+// Beyond this point a vertical chain needs around two or more screens.
+export const longChain = 25;
 
 export function pathOrder(g) {
   if (g.nodes.size < 2 || g.edges.length !== g.nodes.size - 1 || g.subgraphs.length) return;
@@ -31,6 +38,27 @@ export function pathOrder(g) {
 const label = (node) =>
   (node.shape === 'diamond' ? '◇ ' : node.shape === 'cylinder' ? '▤ ' : '') + node.label;
 function chain(list, w, limit) {
+  if (list.length >= longChain) {
+    const lines = [];
+    let row = '';
+    for (const [i, node] of list.entries()) {
+      const caption = list[i - 1]?.caption;
+      const step = (i ? (caption ? `─ ${caption} → ` : '→ ') : '') + label(node);
+      if (row && width(row) + 1 + width(step) > w) {
+        lines.push(row);
+        row = '';
+      }
+      const parts = wrap(step, w);
+      if (parts.length > 1) {
+        if (row) lines.push(row);
+        row = '';
+        lines.push(...parts.slice(0, -1));
+      }
+      row += (row ? ' ' : '') + parts.at(-1);
+    }
+    if (row) lines.push(row);
+    return lines;
+  }
   const blocks = list.map((n) => wrap(label(n), Math.min(limit, w - 4)));
   let size = Math.max(6, ...blocks.flat().map((s) => width(s)));
   // Odd internal cell count places the arrow directly on the center column.
@@ -80,9 +108,15 @@ function branches(g, w, limit) {
       const lead =
         '  ' +
         (i === connections.length - 1 ? '└' : '├') +
-        (edge.hasArrowStart ? '◀' : line) +
+        (edge.markerStart === 'x'
+          ? '×'
+          : edge.markerStart === 'o'
+            ? '○'
+            : edge.hasArrowStart
+              ? '◀'
+              : line) +
         line +
-        (edge.hasArrowEnd ? '▶' : line) +
+        (edge.markerEnd === 'x' ? '×' : edge.markerEnd === 'o' ? '○' : edge.hasArrowEnd ? '▶' : line) +
         ' ';
       add(
         lead,
@@ -96,6 +130,26 @@ function branches(g, w, limit) {
 }
 // The library sizes characters by JS length. Use equal-cell-width placeholders
 // for wide graphemes so that restoring them does not move any connectors.
+function stateSummary(src, w, limit) {
+  const graph = parseMermaid(src);
+  const groups = [...graph.subgraphs];
+  const named = new Map();
+  for (const group of groups) {
+    named.set(group.id, group.label);
+    groups.push(...group.children);
+  }
+  for (const edge of graph.edges) {
+    for (const id of [edge.source, edge.target]) {
+      if (!graph.nodes.has(id)) graph.nodes.set(id, { id, label: named.get(id) ?? id });
+    }
+  }
+  for (const node of graph.nodes.values()) {
+    if (node.shape === 'state-start') node.label = '● Start';
+    if (node.shape === 'state-end') node.label = '◉ End';
+  }
+  return branches(graph, w, limit);
+}
+
 function characterGraph(src, w) {
   if (src.length > 3000 || src.split('\n').length > 60) return;
   // The ASCII renderer prints only the bottom axis title. Keep the range and category labels.
@@ -106,25 +160,33 @@ function characterGraph(src, w) {
       axis === omitted ? axis + '-axis ""' : title,
     );
   }
-  if (/\p{Extended_Pictographic}/u.test(src)) return;
   const chars = new Map();
+  const substitutions = new Map();
+  const singleCell = new Set();
+  const suffixes = '0123456789abcdefghijklmnopqrstuvwxyz';
   let id = 0;
-  const proxy = src.replace(/[^\x00-\x7f]/gu, (ch) => {
-    const cells = width(ch);
-    if (chart && cells === 1 && ch.length === 1) {
-      // Single-cell symbols already fit the chart canvas. Still check that they survive.
-      chars.set(ch, ch);
-      return ch;
+  const proxy = Array.from(graphemes.segment(src), ({ segment }) => {
+    if (/^[\x00-\x7f]$/.test(segment)) return segment;
+    const cells = width(segment);
+    if (cells === 1 && segment.length === 1) {
+      singleCell.add(segment);
+      return segment;
     }
     if (cells !== 2) throw Error('unsupported display width');
+    // Chart labels can overlap or be clipped. Verify every occurrence in
+    // charts, while keeping repeated node and actor identifiers stable.
+    if (!chart && substitutions.has(segment)) return substitutions.get(segment);
     let code;
     do {
-      if (id >= 676) throw Error('too many symbols');
-      code = String.fromCharCode(65 + Math.floor(id / 26), 65 + (id++ % 26));
+      if (id >= 26 * suffixes.length) throw Error('too many symbols');
+      // Disjoint prefixes and suffixes avoid splitting adjacent tokens.
+      code =
+        String.fromCharCode(65 + Math.floor(id / suffixes.length)) + suffixes[id++ % suffixes.length];
     } while (src.includes(code));
-    chars.set(code, ch);
+    chars.set(code, segment);
+    substitutions.set(segment, code);
     return code;
-  });
+  }).join('');
   const output = renderMermaidASCII(proxy, {
     colorMode: 'none',
     paddingX: 3,
@@ -144,22 +206,24 @@ function characterGraph(src, w) {
     lines.length > 240 ||
     !restored.trim() ||
     lines.some((s) => width(s) > w) ||
-    [...chars.values()].some((ch) => !restored.includes(ch))
+    [...chars.values(), ...singleCell].some((ch) => !restored.includes(ch))
   )
     return;
   return lines;
 }
 function flow(src, w, cfg) {
   if (/@\{|^\s*click\s/im.test(src)) return;
-  const g = parseMermaid(src);
+  const compatible = normalizeMermaid(src.replace(/\r\n/g, '\n'));
+  const g = compatible.graph;
   if (
     !g.nodes.size ||
-    g.nodes.size > 80 ||
-    g.edges.length > 120 ||
+    g.nodes.size > 160 ||
+    g.edges.length > 240 ||
     g.edges.some((e) => !g.nodes.has(e.source) || !g.nodes.has(e.target))
   )
     return;
-  const count = (src.replace(/\[[^\]\n]*\]/g, '').match(/-->|-\.->|==>|---/g) || []).length;
+  const count = (compatible.source.replace(/\[[^\]\n]*\]/g, '').match(/-->|-\.->|==>|---/g) || [])
+    .length;
   if (count > g.edges.length) return;
   const list = pathOrder(g),
     nodes = [...g.nodes.values()];
@@ -192,6 +256,8 @@ function flow(src, w, cfg) {
   if (
     cfg.mermaid === 'auto' &&
     !cfg.compactFallback &&
+    !compatible.changed &&
+    !/\p{RGI_Emoji}/v.test(src) &&
     cfg.diagramSource !== 'below' &&
     !long &&
     !custom &&
@@ -202,6 +268,7 @@ function flow(src, w, cfg) {
     return;
   if (list) return chain(list, w, cfg.nodeWidth);
   if (
+    !g.edges.some((edge) => edge.markerStart || edge.markerEnd) &&
     g.nodes.size <= 18 &&
     g.edges.length <= 28 &&
     !src.includes('&') &&
@@ -210,16 +277,19 @@ function flow(src, w, cfg) {
   ) {
     try {
       const art = characterGraph(
-        long ? src.replace(/^(\s*(?:flowchart|graph) +)LR\b/m, '$1TD') : src,
+        long ? compatible.source.replace(/^(\s*(?:flowchart|graph) +)LR\b/m, '$1TD') : compatible.source,
         w,
       );
-      if (
-        art &&
-        [...nodes.map((n) => n.label), ...g.edges.map((e) => e.label).filter(Boolean)].every((s) =>
-          art.join('\n').includes(s),
+      if (art) {
+        const restored = art.map(compatible.restore);
+        const lines = restored.join('\n');
+        if (
+          [...nodes.map((n) => n.label), ...g.edges.map((e) => e.label).filter(Boolean)].every((s) =>
+            s.split('\n').every((part) => lines.includes(part)),
+          )
         )
-      )
-        return art;
+          return restored;
+      }
     } catch {
       /* use labeled drawing below */
     }
@@ -332,7 +402,9 @@ export function diagram(source, w, cfg, original) {
     const displayed = (result) =>
       cfg.diagramSource === 'below' ? result + '\n\n' + sourceBlock() : result;
     const clean = source.split(/\r?\n/).filter((s) => s.trim() && !/^\s*%%/.test(s));
-    if (!clean.length || clean.length > 160 || clean.some((s) => s.length > 1500)) return original;
+    if (!clean.length || clean.length > 160) return original;
+    const lineLimit = /^\s*(?:flowchart|graph)\b/.test(clean[0]) ? 6000 : 1500;
+    if (clean.some((s) => s.length > lineLimit)) return original;
     const rows = clean.map((s) => s.trim());
     const kind = rows[0].split(/[\s;]/)[0];
     if (cfg.picture && cfg.mermaid === 'auto') {
@@ -351,8 +423,19 @@ export function diagram(source, w, cfg, original) {
     else if (kind.toLowerCase() === 'gantt') result = gantt(rows, w);
     else if (
       /^(sequenceDiagram|classDiagram|erDiagram|stateDiagram(?:-v2)?|xychart(?:-beta)?)$/.test(kind)
-    )
-      result = characterGraph(clean.join('\n'), w);
+    ) {
+      const compatible = normalizeMermaid(clean.join('\n'));
+      result =
+        compatible.changed && /^stateDiagram/.test(kind)
+          ? stateSummary(compatible.source, w, cfg.nodeWidth)
+          : characterGraph(compatible.source, w);
+      if (compatible.notes?.length && (result || /^classDiagram\s*$/.test(compatible.source))) {
+        const notes = compatible.notes.flatMap(({ target, text }) =>
+          wrap(`${target ? `Note for ${target}: ` : 'Note: '}${text}`, w),
+        );
+        result = result?.length ? [...result, '', ...notes] : notes;
+      }
+    } else result = structuredDiagram(clean, w);
     if (result?.native) return displayed(original.replace(source, () => result.native));
     return result?.length && result.every((s) => width(s) <= w) ? displayed(fenced(result)) : original;
   } catch {

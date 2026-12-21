@@ -394,6 +394,49 @@ test('Gantt uses calendar boundaries on long axes and expands a lone milestone',
   assert.doesNotMatch(point, /Infinity|NaN/);
 });
 
+test('different emoji produce different glyphs in the same flowchart boxes', () => {
+  const flow = vector('flowchart TD\nA[🚀 启动] --> B[✅ 成功]');
+  assert.match(flow.svg, />🚀 启动<\/text>/);
+  assert.match(flow.svg, />✅ 成功<\/text>/);
+  const renderPixels = (svg) => raster({ ...flow, svg }, 1100, 800).pixels;
+  const actual = renderPixels(flow.svg);
+  for (const mark of ['🚀', '✅']) {
+    // Keep the layout fixed so a missing glyph cannot pass by changing box width.
+    const other = renderPixels(flow.svg.replaceAll(mark, '🔥'));
+    assert.equal(actual.length, other.length);
+    assert.ok(!actual.equals(other));
+  }
+});
+
+test('oversized vertical chains keep every step in a compact summary in either mode', () => {
+  const pictures = new Pictures(wtCell, { columns: 110, rows: 40 });
+  for (const count of [30, 40, 100]) {
+    const steps = Array.from({ length: count }, (_, i) => `A${i}[节点${i}]`);
+    const source = 'flowchart TD\n' + steps.join(' --> ').replace('-->', '-->|继续|');
+    const raw = '```mermaid\n' + source + '\n```';
+    const plain = render(raw, defaults, () => 110);
+    const options = { ...defaults, picture: pictures.picture };
+    assert.equal(
+      render(raw, options, () => 110),
+      plain,
+    );
+    assert.doesNotMatch(plain, /flowchart|mermaid/);
+    assert.match(plain, /节点0 ─ 继续 → 节点1/);
+    assert.deepEqual(
+      plain.match(/节点\d+/g),
+      steps.map((_, i) => '节点' + i),
+    );
+    assert.equal(plain.match(/→/g).length, count - 1);
+    assert.ok(plain.split('\n').length < 20);
+    assert.ok(render(raw, { ...options, diagramSource: 'below' }, () => 110).includes(source));
+  }
+  const ids = Array.from({ length: 40 }, (_, i) => 'A' + i);
+  const compact = render('```mermaid\nflowchart TD\n' + ids.join('-->') + '\n```', defaults);
+  assert.deepEqual(compact.match(/A\d+/g), ids);
+  assert.doesNotMatch(compact, /flowchart|-->/);
+  assert.equal(pictures.byId.size, 0);
+});
+
 test('graphical parsing is bounded, with no external images or untrusted controls', () => {
   for (const bad of [
     'flowchart LR\nA[<image href="file:///X"/>]',

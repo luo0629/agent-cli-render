@@ -102,7 +102,11 @@ const symbols = new Map([
     exists: '∃',
     nexists: '∄',
     land: '∧',
+    wedge: '∧',
     lor: '∨',
+    vee: '∨',
+    bigwedge: '⋀',
+    bigvee: '⋁',
     lnot: '¬',
     neg: '¬',
     implies: '⟹',
@@ -126,6 +130,10 @@ const symbols = new Map([
     sum: '∑',
     prod: '∏',
     int: '∫',
+    iint: '∬',
+    iiint: '∭',
+    oint: '∮',
+    triangle: '△',
     dots: '…',
     vdots: '⋮',
     ddots: '⋱',
@@ -144,6 +152,7 @@ const symbols = new Map([
     '{': '{',
     '}': '}',
     '%': '%',
+    $: '$',
     _: '_',
     ' ': ' ',
     nabla: '∇',
@@ -187,6 +196,7 @@ function script(type, value) {
   if (chars.every(Boolean)) return chars.join('');
 }
 const simple = (s) => /^(?:[a-zA-Zα-ωΑ-Ω]|[0-9]+)$/.test(s);
+const largeOperator = /^[∑∏∫∬∭∮⋃⋂⋀⋁]$/;
 const parens = (s) => (simple(s) ? s : `(${s})`);
 
 // Each stack occupies a single baseline slot. Nested expressions stay linear
@@ -218,11 +228,14 @@ export function formula(source, columns = 0) {
   )
     return;
   // Keep literal text together, including spaces. Outside it, skip only TeX whitespace.
-  const tokens =
-    source.match(
-      /\\text(?:rm|bf|it|tt|sf)?[ \t]*\{[^{}\\]*\}|\\(?:[a-zA-Z]+|[\\,;:!%{}|_ ])|[^ \n\r\t]/gu,
-    ) ?? [];
+  const lexemes = [
+    ...source.matchAll(
+      /\\text(?:rm|bf|it|tt|sf)?[ \t]*\{[^{}\\]*\}|\\(?:[a-zA-Z]+|[\\,;:!%{}|_$ ])|[^ \n\r\t]/gu,
+    ),
+  ];
+  const tokens = lexemes.map(([token]) => token);
   let tex = source;
+  let annotations = new Set();
   let i = 0,
     complex = false;
   function expect(t) {
@@ -233,6 +246,17 @@ export function formula(source, columns = 0) {
     const result = sequence(depth + 1, display);
     expect('}');
     return result;
+  }
+  function literalGroup(open = '{', close = '}') {
+    expect(open);
+    const start = lexemes[i - 1].index + 1;
+    let nested = 0;
+    while (i < tokens.length) {
+      if (tokens[i] === open && ++nested > 8) throw Error('too deep');
+      if (tokens[i] === close && nested-- === 0) return source.slice(start, lexemes[i++].index);
+      i++;
+    }
+    throw Error('unclosed argument');
   }
   function brackets(depth) {
     expect('[');
@@ -263,6 +287,7 @@ export function formula(source, columns = 0) {
     const aligned = /^(?:aligned|gathered|align\*?|gather\*?|split|equation\*?|multline\*?)$/.test(name);
     const cases = name === 'cases';
     const rectangular = !aligned && !cases;
+    const matrix = /^(?:[pbBvV]?matrix|smallmatrix)\*?$/.test(name);
     let cols;
     if (name === 'array') {
       expect('{');
@@ -271,12 +296,17 @@ export function formula(source, columns = 0) {
       expect('}');
       cols = spec.replaceAll('|', '').length;
       if (!cols || cols > 8 || spec.length > 20) throw Error('invalid array columns');
-    } else if (!aligned && !cases && !/^(?:[pbvVB]?matrix|smallmatrix)$/.test(name))
-      throw Error('unsupported environment');
+    } else if (matrix && name.endsWith('*') && tokens[i] === '[') {
+      i++;
+      if (!/^[lcr]$/.test(tokens[i++])) throw Error('invalid matrix alignment');
+      expect(']');
+    } else if (!aligned && !cases && !matrix) throw Error('unsupported environment');
+    const outerAnnotations = annotations;
     const rows = [],
       lines = [],
       grid = [];
     do {
+      annotations = new Set();
       const row = [];
       do {
         if (row.length) i++;
@@ -309,14 +339,15 @@ export function formula(source, columns = 0) {
     } while (true);
     expect('\\end');
     for (const ch of `{${name}}`) expect(ch);
+    annotations = outerAnnotations;
     if (cases) {
       lines[0] = '{ ' + lines[0];
       lines[lines.length - 1] += ' }';
     }
     if (slot && !rectangular && lines.every((line) => width(line) <= columns)) slot.lines = lines;
     if (cases) return '{ ' + rows.join('; ') + ' }';
-    if (name === 'vmatrix' || name === 'Vmatrix') {
-      const bar = name === 'vmatrix' ? '│' : '║';
+    if (/^[vV]matrix\*?$/.test(name)) {
+      const bar = name[0] === 'v' ? '│' : '║';
       if (slot && rows.length === 3) {
         const sizes = grid[0].map((_, j) => Math.max(...grid.map((row) => width(row[j]))));
         slot.stack = grid.map(
@@ -336,12 +367,106 @@ export function formula(source, columns = 0) {
     if (!/^[a-zA-Z0-9]$/.test(tokens[i])) throw Error('invalid argument');
     return { text: tokens[i++] };
   }
+  function color() {
+    const model = tokens[i] === '[' ? literalGroup('[', ']').trim() : 'named';
+    const value = literalGroup().trim();
+    if (model === 'named' || !model) {
+      if (!/^(?:[a-z]{1,32}|#[\da-f]{3}(?:[\da-f]{3})?)$/i.test(value)) throw Error('invalid color');
+      return;
+    }
+    if (!['rgb', 'RGB', 'gray'].includes(model)) throw Error('unsupported color model');
+    const components = value.split(',').map((part) => part.trim());
+    const max = model === 'RGB' ? 255 : 1;
+    const number = model === 'RGB' ? /^\d{1,3}$/ : /^(?:\d+(?:\.\d*)?|\.\d+)$/;
+    if (
+      components.length !== (model === 'gray' ? 1 : 3) ||
+      components.some((part) => !number.test(part) || Number(part) > max)
+    )
+      throw Error('invalid color components');
+  }
+  function extended(depth, token) {
+    switch (token) {
+      case '\\xrightarrow':
+      case '\\xleftarrow': {
+        const below = tokens[i] === '[' ? brackets(depth) : '';
+        const above = argument(depth).text;
+        const arrow = token === '\\xrightarrow' ? '→' : '←';
+        return ' ' + arrow + '^(' + above + ')' + (below ? '_(' + below + ')' : '') + ' ';
+      }
+      case '\\overrightarrow':
+      case '\\overleftarrow':
+        return (token === '\\overrightarrow' ? '→' : '←') + '(' + argument(depth).text + ')';
+      case '\\overset':
+      case '\\underset':
+      case '\\stackrel': {
+        const note = argument(depth).text;
+        const base = argument(depth).text;
+        const annotated = base + (token === '\\underset' ? '_(' : '^(') + note + ')';
+        return /^[=<>≤≥≈≠→←]$/.test(base) ? ' ' + annotated + ' ' : annotated;
+      }
+      case '\\substack': {
+        expect('{');
+        const rows = [sequence(depth + 1).text];
+        while (tokens[i] === '\\\\') {
+          if (rows.length === 8) throw Error('too many stacked rows');
+          i++;
+          rows.push(sequence(depth + 1).text);
+        }
+        expect('}');
+        return rows.join('; ');
+      }
+      case '\\cancel':
+        return 'cancel(' + argument(depth).text + ')';
+      case '\\color':
+      case '\\textcolor':
+        color();
+        return token === '\\textcolor' ? argument(depth).text : '';
+      case '\\tag': {
+        if (annotations.has(token)) throw Error('duplicate tag');
+        annotations.add(token);
+        const star = tokens[i] === '*';
+        if (star) i++;
+        const tag = group(depth).text;
+        return star ? ' ' + tag : ' (' + tag + ')';
+      }
+      case '\\label':
+        if (annotations.has(token)) throw Error('duplicate label');
+        annotations.add(token);
+        if (!/^[\w.:/-]{1,80}$/.test(literalGroup().trim())) throw Error('invalid label');
+        return '';
+      case '\\ce': {
+        // mhchem parses its own notation. Keep spaces and braces, and reject embedded TeX macros.
+        const chemistry = literalGroup().trim();
+        if (!/^[\w\s^+*/=<>.,:;!?'"|()[\]{}-]+$/u.test(chemistry))
+          throw Error('invalid chemical notation');
+        return chemistry.replaceAll('<=>', '⇌').replaceAll('->', '→').replaceAll('<-', '←');
+      }
+      case '\\fbox': {
+        const text = literalGroup().trim();
+        if (!text || /[\\{}$%#&_^~\p{C}\p{Zl}\p{Zp}]/u.test(text)) throw Error('invalid box text');
+        return '【' + text + '】';
+      }
+      case '\\phantom':
+        argument(depth);
+        return ' ';
+      case '\\hspace': {
+        const dimension = /^([+-]?(?:\d{1,2}(?:\.\d+)?|\.\d+))\s*(?:em|ex|pt|pc|px|in|cm|mm|mu)$/.exec(
+          literalGroup().trim(),
+        );
+        if (!dimension || Math.abs(Number(dimension[1])) > 24) throw Error('invalid spacing');
+        return ' ';
+      }
+      default:
+        return undefined;
+    }
+  }
   function atom(depth, slot) {
     if (tokens[i] === '{') return parens(group(depth).text);
     if (tokens[i] === '(' || tokens[i] === '[') return enclosed(depth, tokens[i]);
     const t = tokens[i++];
     if (!t || /^(?:[}&_^]|\\\\|\\end)$/.test(t)) throw Error('expected symbol');
-    if (/^\\(?:begin|boxed|sum|prod|int|lim|limsup|liminf|bigcup|bigcap)$/.test(t)) complex = true;
+    if (largeOperator.test(symbols.get(t.slice(1))) || /^\\(?:begin|boxed|lim|limsup|liminf)$/.test(t))
+      complex = true;
     if (t === '\\begin') return environment(depth, slot);
     if (t === '\\boxed') {
       const outer = !depth && (i === 1 || (i === 2 && tokens[0] === '\\displaystyle'));
@@ -372,6 +497,11 @@ export function formula(source, columns = 0) {
       return group(depth).text;
     }
     if (t === '\\pmod') return ` (mod ${argument(depth).text})`;
+    const extendedText = extended(depth, t);
+    if (extendedText !== undefined) {
+      complex = true;
+      return extendedText;
+    }
     const accent = accents.get(t.slice(1));
     if (accent) {
       complex = true;
@@ -416,7 +546,22 @@ export function formula(source, columns = 0) {
       // Keep the fraction together when the next atom multiplies or raises it.
       const next = tokens[i];
       return next &&
-        !['}', ')', ']', '+', '-', '=', ',', '&', '\\\\', '\\end', '\\pm', '\\right'].includes(next)
+        ![
+          '}',
+          ')',
+          ']',
+          '+',
+          '-',
+          '=',
+          ',',
+          '&',
+          '\\\\',
+          '\\end',
+          '\\pm',
+          '\\right',
+          '\\tag',
+          '\\label',
+        ].includes(next)
         ? `(${ratio})`
         : ratio;
     }
@@ -462,10 +607,10 @@ export function formula(source, columns = 0) {
       if (/^[∀∃∄]$/.test(a)) text += ` ${a} `;
       else text += operator && !unary ? ` ${a} ` : a;
       const indices = new Map();
-      const large = /^[∑∏∫⋃⋂]$/.test(a);
+      const large = largeOperator.test(a);
       if (
         (large || starred || /^\\(?:lim|limsup|liminf|max|min|sup|inf)$/.test(token)) &&
-        tokens[i] === '\\limits'
+        (tokens[i] === '\\limits' || tokens[i] === '\\nolimits')
       )
         i++;
       while (tokens[i] === '^' || tokens[i] === '_') {

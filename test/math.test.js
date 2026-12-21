@@ -478,6 +478,117 @@ test('mismatched, empty and unclosed delimiters preserve the original math sourc
   }
 });
 
+test('reported TeX constructs render in Kitty and Sixel and stay readable in prose', () => {
+  const samples = [
+    [String.raw`\oint_C f + \iint_S g + \iiint_V h`, '∮_C f + ∬_S g + ∭_V h'],
+    [String.raw`P \wedge Q \vee R`, 'P ∧ Q ∨ R'],
+    [String.raw`\bigwedge_i x \quad \bigvee_j y`, '⋀ᵢ x ⋁_j y'],
+    [String.raw`\triangle ABC \cong \triangle DEF`, '△ABC ≅ △DEF'],
+    [String.raw`a \xrightarrow{\text{映射}} b`, 'a →^(映射) b', true],
+    [String.raw`a \xleftarrow[below]{above} b`, 'a ←^(above)_(below) b'],
+    [String.raw`\overrightarrow{AB} + \overleftarrow{CD}`, '→(AB) + ←(CD)'],
+    [String.raw`\overset{a}{b} + \underset{c}{d} \stackrel{e}{=} f`, 'b^(a) + d_(c) =^(e) f'],
+    [String.raw`\sum_{\substack{0 \leq i \leq n \\ i \ne j}} a_{ij}`, '∑_(0 ≤ i ≤ n; i ≠ j) a_(ij)'],
+    [String.raw`\cancel{x} + {\color{red} y} + \textcolor[RGB]{20,80,120}{z}`, 'cancel(x) + y + z'],
+    [String.raw`\ce{2 H2 + O2 -> 2 H2O}`, '2 H2 + O2 → 2 H2O'],
+    [String.raw`\ce{Fe^{2+} <=> Fe^{3+}}`, 'Fe^{2+} ⇌ Fe^{3+}'],
+    [String.raw`\$5 + \fbox{a word}`, '$5 + 【a word】'],
+    [String.raw`a \phantom{b} \hspace{1em} c`, 'a c'],
+    [String.raw`\int\limits_a^b x + \sum\nolimits_{i=1}^n y`, '∫(a…b) x + ∑(i = 1…n) y'],
+    [String.raw`\begin{pmatrix*}[r] 1&2\\3&4 \end{pmatrix*}`, '[[1, 2], [3, 4]]'],
+  ];
+  for (const protocol of ['kitty', 'sixel']) {
+    const p = new Pictures(wtCell, screen, { protocol });
+    const cfg = { ...defaults, picture: p.picture, mathRows: 1 };
+    for (const [expr, text, hasText] of samples) {
+      const src = expr + String.raw` + \frac{1}{2}`;
+      const fallback = text + ' + 1 / 2';
+      check(`Math $${src}$ in prose.`, `Math ${fallback} in prose.`, cfg);
+      check(`$$${src}$$`, fallback, { ...cfg, graphics: 'off' });
+      const svg = checkMathImage(p, src, hasText);
+      if (expr.includes('\\ce')) assert.match(svg, /<path data-c="E4[0-9A-F]{2}"/);
+    }
+  }
+});
+
+test('equation tags rasterize independently of labels from earlier equations', () => {
+  for (const protocol of ['kitty', 'sixel']) {
+    const p = new Pictures(wtCell, screen, { protocol });
+    const cfg = { ...defaults, picture: p.picture, mathRows: 1 };
+    const tagPixels = [];
+    for (const tag of [7, 8]) {
+      const src = String.raw`\frac{1}{2}\tag{${tag}}\label{eq:sample}`;
+      const svg = checkMathImage(p, src);
+      assert.match(svg, new RegExp(`data-labels="true".*data-c="3${tag}"`));
+      const item = p.bySource.get('math\0' + src);
+      tagPixels.push(p.cache.get(item.id).image.pixels);
+      const text = `1 / 2 (${tag})`;
+      check(`$$${src}$$`, text, { ...cfg, graphics: 'off' });
+      check(`Math $${src}$.`, `Math ${text}.`, cfg);
+    }
+    assert.notDeepEqual(tagPixels[0], tagPixels[1], 'the tag must change the rendered pixels');
+    const aligned = String.raw`\begin{align}a&=1\tag{a}\\b&=2\tag*{b}\end{align}`;
+    assert.match(checkMathImage(p, aligned), /data-labels="true"/);
+  }
+});
+
+test('explicit TeX colors preserve the terminal foreground on the rest of the equation', () => {
+  const src = String.raw`\textcolor{red}{\frac{MMM}{MMM}} + \frac{MMM}{MMM}`;
+  for (const protocol of ['kitty', 'sixel']) {
+    const p = new Pictures(wtCell, screen, { protocol, foreground: '#abcdef', background: '#071523' });
+    checkMathImage(p, src);
+    const item = p.bySource.get('math\0' + src);
+    assert.ok(item.v.colored);
+    const { pixels } = p.cache.get(item.id).image;
+    assert.ok(
+      pixels.some(
+        (r, i) =>
+          i % 4 === 0 && r > 200 && pixels[i + 1] < 30 && pixels[i + 2] < 30 && pixels[i + 3] > 0,
+      ),
+      'expected the explicit red glyphs',
+    );
+    assert.ok(
+      pixels.some(
+        (r, i) =>
+          i % 4 === 0 &&
+          r === 171 &&
+          pixels[i + 1] === 205 &&
+          pixels[i + 2] === 239 &&
+          pixels[i + 3] > 0,
+      ),
+      'expected the terminal foreground glyphs',
+    );
+  }
+});
+
+test('extended TeX validates argument boundaries and preserves malformed source', () => {
+  const invalid = [
+    String.raw`\frac{1}{`,
+    String.raw`x+\unknowncommand{a}`,
+    String.raw`a \xrightarrow`,
+    String.raw`a \xleftarrow[missing`,
+    String.raw`\overset{a}`,
+    String.raw`\sum_{\substack{a \\ }}`,
+    String.raw`\phantom{\unknowncommand}`,
+    String.raw`\textcolor{url(foo)}{x}`,
+    String.raw`\color[RGB]{255,0,256} x`,
+    String.raw`x \tag{a} \tag{b}`,
+    String.raw`x \label{eq:a} \label{eq:b}`,
+    String.raw`\ce{H2 \require{html}}`,
+    String.raw`\hspace{999em}x`,
+    String.raw`\begin{pmatrix*}[x] 1&2\\3&4\end{pmatrix*}`,
+    String.raw`x\nolimits_y`,
+  ];
+  for (const src of invalid) {
+    assert.equal(formula(src), undefined, src);
+    const display = `$$${src}$$`;
+    check(display, display);
+    const inline = `Math $${src}$ in prose.`;
+    check(inline, inline);
+  }
+  check(String.raw`Math $\$5 + \frac12$ or \(\$7 + x\).`, 'Math $5 + 1 / 2 or $7 + x.');
+});
+
 test('invalid syntax never reaches typesetting, and too narrow displays retain full source', () => {
   for (const src of [
     String.raw`\begin{matrix}1&2\\3\end{matrix}`,

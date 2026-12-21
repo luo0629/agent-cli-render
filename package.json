@@ -1,6 +1,6 @@
 {
   "name": "agent-cli-render",
-  "version": "0.6.9",
+  "version": "0.7.0",
   "description": "Render Mermaid diagrams and Markdown tables inline in Codex CLI, Claude Code and OpenCode on Windows, Linux and macOS (unofficial).",
   "keywords": [
     "codex",
@@ -58,6 +58,7 @@
     "pack:platform": "node scripts/pack-platform.js"
   },
   "dependencies": {
+    "@mathjax/mathjax-mhchem-font-extension": "4.1.3",
     "@mathjax/src": "4.1.3",
     "@resvg/resvg-js": "2.6.2",
     "@xterm/headless": "6.0.0",

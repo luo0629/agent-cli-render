@@ -48,7 +48,7 @@ agent-render --native opencode -c           # 用原版查看原文
 - **怎么判断成功**：`graphics-test` 应显示彩色的「用户登录」流程图，含橙色菱形、红色错误分支、绿色成功节点；图下方的说明不应重叠。若是字符框，先确认没有重定向、且配置为 `mermaid: auto`。在已知支持 Sixel 的终端中可尝试 `agent-cli-render --graphics sixel graphics-test`，显示正常后再试 `agent-cli-render --graphics sixel`。强制模式跳过协商，假定每格 10×20 个像素，不支持的终端可能不显示图片。
 - **图形范围**：常用流程图（包括分支、回路、子图）、时序图、类图、ER 图、状态图、XY 图、简单饼图。无分支的长横向矩形链（`flowchart LR`）优先排成单行，宽度不足时先折行节点文字，再按可用宽度分排。每排都从左往右读，行尾的箭头连接到下一排开头。使用本地 SVG 排版和位图渲染，不执行 Mermaid 脚本或下载字体、图片。不是完整的 Mermaid.js；不支持的语法、过大或难以辨认的图走原有字符/源码路径。甘特图支持 `YYYY-MM-DD`、按天工期、单个 `after` 依赖和分组；思维导图支持缩进树。复杂日历等仍用文字表示。
 - **终端协议**：`auto` 在支持探测的终端优先使用明确应答的 Kitty Graphics，再尝试 Sixel。可在 Kitty、Ghostty 等终端用 `agent-cli-render --graphics kitty graphics-test` 试画。VS Code 和 SSH 不再一律跳过探测。tmux 默认只协商它自身的能力；若外层终端支持且 tmux 管理员已允许透传，可打开 `tmuxPassthrough`。多窗格、滚动历史与嵌套会话仍可能受终端限制。未实现 iTerm2 专用协议。
-- **公式**：行内 `$...$`、`\(...\)` 和简单独立公式显示为可复制的文字，例如 `E = mc²`。复杂公式请用 `\[...\]`、`$$...$$` 或 `math` / `latex` 代码块独立展示。支持图形时由本地 MathJax 排版，无需安装 LaTeX。无图形时，空间足够就用三行文字显示分式和求和、连乘、积分的上下限。仅支持部分语法，不接受自定义宏；超出范围的公式保留原文。
+- **公式**：行内 `$...$`、`\(...\)` 和简单独立公式显示为可复制的文字，例如 `E = mc²`。复杂公式请用 `\[...\]`、`$$...$$` 或 `math` / `latex` 代码块独立展示。支持图形时由本地 MathJax 排版，无需安装 LaTeX。无图形时，空间足够就用三行文字显示分式和求和、连乘、积分的上下限。支持多重与环路积分、逻辑与几何符号、带注释箭头、上下堆叠、颜色、公式编号、星号矩阵和常见 `\ce` 化学式。`\fbox` 接受普通文字，化学式不接受嵌入的任意 TeX 宏。未知命令、语法错误或超出支持范围的公式保留原文。
 - **图片**：仅当 `imageRoot` 配置为专用目录绝对路径时，才会读取独占一行的 `![示例](图.png)`；以该目录而非当前工作目录为根，拒绝越界、绝对路径和 URL。仅支持不超过 1 MiB、400 万像素、单边 4096 像素的 PNG。请勿将含敏感文件的目录用作图片目录。
 - **工作方式**：自动模式以终端实际应答为准。即使 Windows Terminal 继承了 `TERM=dumb`，仍会探测 Sixel 和单元格尺寸。只有明确声明 Sixel 的 Windows Terminal 缺少尺寸应答时才使用 10×20 默认值。没有可用协议应答或输出重定向时保留文字，`graphics-test` 和 `--check` 会显示具体原因。图形开启时通过系统伪终端（Windows ConPTY 或 Unix PTY）启动同一个官方界面，为图形预留行，镜像屏幕定位后再向外层终端写入对应图形协议。每次会话最多注册 64 张不同的图，在内存里保留最近使用的几张位图。会话文件保存原文；像素本身不能框选复制；使用 `diagramSource: "below"` 在下方附上可复制的源码，或用 `"only"` 单独显示源码。
 - **已知边界**：窗口变窄时在原有行数内重绘可见部分，空间不足时改画紧凑字符图或截断的源码摘要，不会重新排布已经进入终端滚动历史的像素。极窄窗口、快速缩放、特殊输入法与终端主题仍需实机验证。`--graphics off` 可绕过伪终端；`--native` 完全绕过适配器。不会修改官方二进制。
@@ -66,11 +66,11 @@ node ./bin/agent-cli-render.js --check
 node ./bin/agent-cli-render.js codex
 ```
 
-图表自动使用系统可用字体，无需指定字体名或字体文件。需要显示中文时请确保系统装有覆盖中文的字体。无可用字体、没有可用图形协议或没有可靠的单元格尺寸时，可直接使用 `agent-cli-render --graphics off`。
+图表中的 Emoji 使用随包分发的单色 Noto Emoji（[字体许可](../src/fonts/OFL.txt)），普通文字使用系统字体。需要显示中文时请确保系统装有覆盖中文的字体。无可用字体、没有可用图形协议或没有可靠的单元格尺寸时，可直接使用 `agent-cli-render --graphics off`。
 
 ### 安装和接入 Shell
 
-推荐直接使用 `npm install -g agent-cli-render` 安装；也可以在仓库根目录用 `npm pack --ignore-scripts` 打包，再运行 `npm install -g ./agent-cli-render-0.6.9.tgz`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex、Claude Code、OpenCode 或系统字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
+推荐直接使用 `npm install -g agent-cli-render` 安装；也可以在仓库根目录用 `npm pack --ignore-scripts` 打包，再运行 `npm install -g ./agent-cli-render-0.7.0.tgz`。离线安装时只需从 GitHub Release 下载当前 Node.js 平台和架构对应的 `.tgz`。将文件的 SHA-256 与 GitHub 在该附件旁显示的 `sha256:` 值核对后，运行 `npm install -g --offline --ignore-scripts --no-audit --no-fund ./文件名.tgz`。附件包含运行依赖，不包含 Node.js、Codex、Claude Code、OpenCode 或系统字体。用 `node -p "process.platform + '-' + process.arch"` 查看目标标识。
 
 在交互式终端运行 `agent-render`（或 `agent-render setup`）。首次接入时会预选所有可用的 CLI；已有接入时则显示当前勾选状态。用 ↑↓ 或 j/k 移动，空格切换勾选，a 全选或取消全选可用项。确认 Shell 配置路径和待生效的改动后按 Enter 保存，按 Esc 取消。保留勾选的旧版接入会自动迁移；即使 CLI 已卸载，也能取消勾选来移除接入。
 
@@ -104,9 +104,11 @@ npm uninstall -g agent-cli-render
 ## 渲染策略
 
 - **Mermaid 文字模式**：Codex 会把短图交还原生渲染；Claude、OpenCode 和 `pipe` 模式也会为短流程图生成字符图。长横图根据估算宽度和边数改成紧凑纵向字符图；节点按终端显示宽度换行，优先使用中文词边界。不拆分 emoji 或组合字符。带回路、子图、多个分支的图表放不下时，用编号和有方向的连线表达相邻关系。
+- **紧凑流程**支持 `--x`、`--o`、标签中的 `<br/>` 和引号内的方括号。文字模式下，25 个节点及以上的线性流程按箭头顺序折行，保留节点和连线文字。图形模式优先为适合横向分排的简单矩形链绘图。
+- **结构化文字**在图形和文字模式下都适用。`journey` 按阶段列出任务、评分和参与者，`timeline` 按时期列出事件，`gitGraph` 展示提交、分支和合并。`quadrantChart`、`sankey-beta`、`block-beta`、`kanban`、`architecture-beta` 和 `radar-beta` 展示对应数据、分组或连接。布局和主题指令不会按 Mermaid 网页样式重现。
 - **扩展图表**：支持常用 `sequenceDiagram`、`classDiagram`、`erDiagram`、`stateDiagram-v2`、`xychart-beta` 的字符转换。饼图以百分比条形图显示，思维导图以缩进树显示，甘特图以分组任务清单显示（不计算日历跨度）。这些是终端表示，不保证复刻 Mermaid.js 的全部语法、配色和布局。非常复杂、过大或无法解析的输入尽量原样交还官方 CLI。
 - **表格**：以实际显示列宽对齐中英文、emoji 和数字；根据内容分配列宽、支持折行和冒号指定对齐。列太多时改成逐行字段列表。建议在行首使用 `|`；无外侧竖线的表头需要另起段落且第一处分隔符位于前 17 个字符内。交互终端中，行内代码按主题高亮，粗体、斜体和删除线使用终端样式，链接带下划线；支持超链接的终端可点击 HTTP(S) 链接。代码中的 `|` 不会分列。重定向输出或设置 `NO_COLOR=1` 时只显示文字。
-- **提示块**：将 `> [!NOTE]`、`TIP`、`IMPORTANT`、`WARNING`、`CAUTION` 转为带中文标题的字符框。普通引用、代码块与嵌套示例不做转换。
+- **提示块**：将 `> [!NOTE]`、`TIP`、`IMPORTANT`、`WARNING`、`CAUTION` 转为带中文标题的字符框。正文沿用表格的行内样式，按可见文字折行，关闭表格不影响提示块。普通引用、代码块与嵌套示例不做转换。
 - **流式与历史**：按会话、轮次、消息分别处理。首行短暂等待，以判断是不是表头；代码块、表格和提示块在边界明确后输出。回复完成、中断或历史加载时处理剩余文本。终端变宽后，已发送的字符图不会自动重排，可以重新 `resume`。
 
 ## 配置

@@ -1,4 +1,4 @@
-import { wrap, width, pad, fenced, panel } from './cells.js';
+import { wrap, width, pad, fenced } from './cells.js';
 // Accept both outer-pipe GFM and unbordered tables. Never guess a missing column.
 export function cells(line) {
   if (!line.includes('|') || /^( {4}|\t)/.test(line)) return null;
@@ -218,13 +218,19 @@ export function table(rows, w, mode, original, paint) {
 }
 const titles = { NOTE: '提示', TIP: '建议', IMPORTANT: '重要', WARNING: '警告', CAUTION: '注意' };
 export const alertStart = /^ {0,3}>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/i;
-export function alertBlock(raw, w) {
+export function alertBlock(raw, w, paint) {
   const [head, ...body] = raw.split(/\r?\n/);
   const [, k, caption] = head.match(alertStart);
   const title = k.toUpperCase();
   const lines = [
-    ...wrap(`${titles[title]} · ${title}` + (caption ? '  ' + caption : ''), w - 4),
-    ...body.flatMap((s) => wrap(s.replace(/^ {0,3}> ?/, ''), w - 4)),
-  ];
-  return fenced(panel(lines, Math.min(w - 4, Math.max(...lines.map((s) => width(s))))));
+    `${titles[title]} · ${title}` + (caption ? '  ' + caption : ''),
+    ...body.map((s) => s.replace(/^ {0,3}> ?/, '')),
+  ].flatMap((s) => cellLines(cellText(s), w - 4));
+  const size = Math.max(...lines.map(({ text }) => width(text)));
+  const rule = '─'.repeat(size + 2);
+  return fenced([
+    '╭' + rule + '╮',
+    ...lines.map((line) => tableLine(['│ ', line, ' '.repeat(size - width(line.text)) + ' │'], paint)),
+    '╰' + rule + '╯',
+  ]);
 }

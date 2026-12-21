@@ -4,6 +4,14 @@ import { formula } from './formula.js';
 // withhold a paragraph following e.g. '$5 per user' in a streaming answer.
 const price = /^\d[\d.,]*(?:\s+[^\s+\-*/=^_]|[元美£€])/;
 
+function endOfFormula(text, delimiter) {
+  for (let i = 0; i < text.length; i++) {
+    if (text.startsWith(delimiter, i)) return i;
+    if (text[i] === '\\') i++;
+  }
+  return -1;
+}
+
 // Only retain an unfinished delimiter or expression, never a whole paragraph.
 export class InlineMath {
   pending = '';
@@ -44,7 +52,7 @@ export class InlineMath {
       const left = i + (dollar ? 1 : 2);
       const close = dollar ? '$' : '\\)';
       const lookahead = s.slice(left, left + 512 + close.length);
-      const right = lookahead.indexOf(close);
+      const right = endOfFormula(lookahead, close);
       const source = right < 0 ? lookahead : lookahead.slice(0, right);
       const prev = i ? s[i - 1] : this.previous;
       if (
@@ -59,7 +67,7 @@ export class InlineMath {
         out += s[i++];
         continue;
       }
-      if (dollar && (/\s$|\\$/.test(source) || /^\d[\d.,]*$/.test(source))) {
+      if (dollar && (/\s$/.test(source) || /^\d[\d.,]*$/.test(source))) {
         out += s[i++];
         continue;
       }

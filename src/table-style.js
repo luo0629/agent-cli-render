@@ -2,7 +2,8 @@ import { appearance, channels } from './appearance.js';
 import { width } from './cells.js';
 
 export function tableStyles(cfg, theme, env = process.env) {
-  if (cfg.tables === 'off' || env.NO_COLOR || (env.TERM === 'dumb' && !env.WT_SESSION)) return;
+  if ((cfg.tables === 'off' && !cfg.alerts) || env.NO_COLOR || (env.TERM === 'dumb' && !env.WT_SESSION))
+    return;
   return new TableStyles(theme ?? appearance(cfg.theme, undefined, env));
 }
 

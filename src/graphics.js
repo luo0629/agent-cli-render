@@ -201,9 +201,13 @@ export class Pictures {
       for (let i = 0; i < pixels.length; i += 4) {
         const alpha = pixels[i + 3] / 255;
         if (!alpha) continue;
-        for (let c = 0; c < 3; c++)
-          pixels[i + c] =
-            this.protocol === 'kitty' ? fg[c] : Math.round(fg[c] * alpha + bg[c] * (1 - alpha));
+        for (let c = 0; c < 3; c++) {
+          // Resvg returns premultiplied channels, including explicit TeX colors.
+          const ink = v.colored ? pixels[i + c] : fg[c] * alpha;
+          pixels[i + c] = Math.round(
+            this.protocol === 'kitty' ? Math.min(255, ink / alpha) : ink + bg[c] * (1 - alpha),
+          );
+        }
         if (this.protocol !== 'kitty') pixels[i + 3] = 255;
       }
       if (image.density > 1) {

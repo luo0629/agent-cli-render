@@ -32,13 +32,6 @@ export function pad(s, n, align = 'left') {
   const before = align === 'right' ? extra : align === 'center' ? Math.floor(extra / 2) : 0;
   return ' '.repeat(before) + s + ' '.repeat(extra - before);
 }
-export function panel(lines, n) {
-  return [
-    '╭' + '─'.repeat(n + 2) + '╮',
-    ...lines.map((line) => '│ ' + pad(line, n) + ' │'),
-    '╰' + '─'.repeat(n + 2) + '╯',
-  ];
-}
 export function fenced(lines) {
   const body = lines.join('\n');
   const size = Math.max(3, ...Array.from(body.matchAll(/^ *(`{3,})/gm), (m) => m[1].length + 1));

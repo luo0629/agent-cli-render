@@ -5,7 +5,7 @@
 ## 验证
 
 1. 在目标平台上运行 `npm ci --ignore-scripts`、`npm test`。安装 npm 版官方 Codex 后，运行 `npm run test:e2e`。安装 Claude Code 2.1.348 后运行 `npm run test:claude`。安装 OpenCode 1.14.33 后运行 `npm run test:opencode`。在支持 Sixel 或 Kitty 图形协议的真实终端检查中英文标签、滚动、侧栏和窗口缩放。
-2. `npm pack` 只生成一个通用 npm 包，安装时由 npm 选择对应的原生依赖。`npm run pack:platform` 从当前平台已安装的锁定依赖生成 `dist/agent-cli-render-版本-平台-架构.tgz` 与 `.sha256`。离线包包含运行依赖，不包含官方 Codex、Node.js 或字体。
+2. `npm pack` 只生成一个通用 npm 包，安装时由 npm 选择对应的原生依赖。`npm run pack:platform` 从当前平台已安装的锁定依赖生成 `dist/agent-cli-render-版本-平台-架构.tgz` 与 `.sha256`。离线包包含运行依赖，含 Noto Emoji 及其许可，不包含官方 Codex、Node.js 或系统字体。
 3. 通过 **Actions → Verify and publish npm package → Run workflow** 选择待测分支，或提交 PR。这两种方式都只验证，不发布。Windows、Linux（glibc）、macOS 各有 x64 和 ARM64 两个原生任务。每个任务都跑完整单元测试、安装同一份通用包、用空缓存离线安装本机包，并运行 Codex 查找、PTY 和 Sixel 测试。每个平台另选一个架构跑本地模拟服务的交互测试，Linux x64 同时验证固定版本和 npm 当前最新版 Codex。
 
 ## 发布

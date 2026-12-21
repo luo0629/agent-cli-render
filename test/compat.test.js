@@ -212,6 +212,49 @@ const styledTable = [
   '| [**文档**](https://example.org/guide) | *斜体*、~~旧版~~ |',
 ].join('\n');
 
+test('alerts format inline spans after wrapping, independently of table settings', () => {
+  const src = '> [!NOTE]\r\n> 这是提示，包含 **粗体** 和 `代码`。\r\n> **很长的文字跨越好几列 🚀 继续**';
+  const plain = src.replace(/\*\*|`/g, '');
+  const options = { ...defaults, tables: 'off', plainBlocks: true };
+  const styles = tableStyles(options, undefined, {});
+  const cfg = { ...options, tableRow: styles.preview };
+  const display = streamMatch(src, cfg);
+  assert.ok(display.includes('\x1b[1m粗体\x1b[0m'));
+  assert.match(display, /\x1b\[38;2;[\d;]+m代码\x1b\[0m/);
+  for (const cols of [24, 32, 110]) {
+    const actual = render(src, cfg, () => cols);
+    const unstyled = actual.replace(/\x1b\[[\d;]+m/g, '');
+    assert.equal(
+      unstyled,
+      render(plain, options, () => cols),
+    );
+    const rows = unstyled.split(/\r?\n/);
+    assert.ok(rows.every((line) => width(line) === width(rows[0]) && width(line) <= cols - cfg.margin));
+  }
+  assert.equal(render(src, { ...cfg, alerts: false }), src);
+  assert.equal(streamMatch(src, { ...options, tableRow: styles.record }), render(plain, options));
+  assert.ok(styles.rows.size);
+});
+
+test('Codex paints styled alert rows and restores the original text', async (t) => {
+  const term = new xterm.Terminal({ cols: 80, rows: 8, allowProposedApi: true });
+  t.after(() => term.dispose());
+  const write = (text) => new Promise((resolve) => term.write(text, resolve));
+  const layer = codexScreen(defaults);
+  const lines = ['• > [!NOTE]', '  > **bold** and `code`', '› user'];
+  await write(lines.join('\r\n'));
+  const vt = layer.draw(term);
+  if (tableStyles(defaults)) assert.ok(vt.includes('\x1b[1mbold\x1b[0m'));
+  await write(vt);
+  const row = (i) => term.buffer.active.getLine(i).translateToString(true);
+  assert.match(row(1), /│ bold and code/);
+  await write(layer.before());
+  assert.deepEqual(
+    lines.map((_, i) => row(i)),
+    lines,
+  );
+});
+
 test('table preview applies scoped SGR and web links without changing layout or stream boundaries', () => {
   const strip = (s) => s.replace(/\x1b\]8;;[^\x1b]*\x1b\\|\x1b\[[\d;]+m/g, '');
   for (const theme of ['light', 'dark']) {

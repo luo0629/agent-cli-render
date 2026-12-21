@@ -63,7 +63,7 @@ export class MarkdownStream {
       const formatted = (text) => this.formatBlock(text, body) + eol;
       if (b.kind === 'table')
         return formatted(table(b.rows, w, this.cfg.tables, body, this.cfg.tableRow));
-      if (b.kind === 'alert') return formatted(alertBlock(body, w));
+      if (b.kind === 'alert') return formatted(alertBlock(body, w, this.cfg.tableRow));
       if ((b.kind === 'mermaid' || b.kind === 'math') && b.closed) {
         const source = body.slice(body.indexOf('\n') + 1, body.lastIndexOf('\n')).replace(/\r$/, '');
         if (b.kind === 'math') return formatted(this.math(source, w) || body);
