@@ -18,6 +18,7 @@ import { vector } from '../src/art.js';
 import { codexScreen } from '../src/codex-screen.js';
 import { formula } from '../src/formula.js';
 import { appearance } from '../src/appearance.js';
+import { tableStyles } from '../src/table-style.js';
 import { localImage } from '../src/images.js';
 const screen = { rows: 42, columns: 92 };
 const chart = 'flowchart LR\nA[开始] --> B[Good] --> C[结束]';
@@ -202,6 +203,117 @@ test('boxed display math survives arbitrary stream boundaries, with and without 
     '\\[\n' + 'a'.repeat(33000) + '\n\\]',
   ])
     assert.equal(render(src), src);
+});
+
+const styledTable = [
+  '| **模块** | 改动内容 |',
+  '| :---: | ---: |',
+  '| `student-frontend` | **无需结构变更** |',
+  '| [**文档**](https://example.org/guide) | *斜体*、~~旧版~~ |',
+].join('\n');
+
+test('table preview applies scoped SGR and web links without changing layout or stream boundaries', () => {
+  const strip = (s) => s.replace(/\x1b\]8;;[^\x1b]*\x1b\\|\x1b\[[\d;]+m/g, '');
+  for (const theme of ['light', 'dark']) {
+    const styles = tableStyles({ ...defaults, theme }, undefined, {});
+    const cfg = { ...defaults, plainBlocks: true, tableRow: styles.preview };
+    const styled = streamMatch(styledTable, cfg);
+    const color = theme === 'light' ? '4;104;89' : '112;222;200';
+    assert.ok(styled.includes('\x1b[38;2;' + color + 'mstudent-frontend\x1b[0m'));
+    assert.ok(styled.includes('\x1b[1m无需结构变更\x1b[0m'));
+    assert.ok(styled.includes('\x1b[3m斜体\x1b[0m、\x1b[9m旧版\x1b[0m'));
+    assert.match(
+      styled,
+      /\x1b\]8;;https:\/\/example\.org\/guide\x1b\\\x1b\[1;4;38;2;[\d;]+m文档\x1b\[0m\x1b\]8;;\x1b\\/,
+    );
+    for (const tables of ['grid', 'stack']) {
+      for (const cols of [31, 88]) {
+        const input = styledTable.replace('无需结构变更', '无需结构变更且不会修改业务逻辑');
+        const actual = render(input, { ...cfg, tables }, () => cols);
+        assert.equal(
+          strip(actual),
+          render(input, { ...cfg, tables, tableRow: undefined }, () => cols),
+        );
+        for (const line of actual.split('\n')) {
+          assert.equal(
+            (line.match(/\x1b\[[1-9]/g) ?? []).length,
+            (line.match(/\x1b\[0m/g) ?? []).length,
+          );
+        }
+      }
+    }
+    for (const target of [
+      'file:///example',
+      'javascript:foo',
+      'https://user@example.org/',
+      './guide.md',
+    ]) {
+      const result = render(styledTable.replace('https://example.org/guide', target), cfg);
+      assert.doesNotMatch(result, /\x1b\]8;/);
+      assert.match(result, /1;4;38;2;[\d;]+m文档/);
+    }
+    assert.equal(render('```md\n' + styledTable + '\n```', cfg), '```md\n' + styledTable + '\n```');
+  }
+  assert.equal(tableStyles(defaults, undefined, { NO_COLOR: '1' }), undefined);
+  assert.equal(tableStyles(defaults, undefined, { TERM: 'dumb' }), undefined);
+});
+
+test('interactive table styles stay out of messages and repaint only matched cells, not the prompt or sidebar', async (t) => {
+  const term = new xterm.Terminal({ cols: 96, rows: 12, allowProposedApi: true });
+  t.after(() => term.dispose());
+  const write = (text) => new Promise((resolve) => term.write(text, resolve));
+  const styles = tableStyles(defaults, undefined, {});
+  const plain = streamMatch(styledTable, { ...defaults, plainBlocks: true, tableRow: styles.record });
+  assert.doesNotMatch(plain, /\x1b/);
+  const rows = plain.split('\n');
+  const screen = rows.map((line) => '  ' + line + '    Sidebar').join('\r\n') + '\r\n› ' + rows[3];
+  await write(screen);
+  const snapshot = () =>
+    Array.from({ length: term.rows }, (_, i) => term.buffer.active.getLine(i).translateToString(true));
+  const before = snapshot();
+  const cursor = [term.buffer.active.cursorX, term.buffer.active.cursorY];
+  const layer = styles.draw(term);
+  assert.match(layer, /\x1b\[1m无需结构变更/);
+  assert.match(layer, /student-frontend/);
+  assert.match(layer, /\x1b\]8;;https:/);
+  assert.equal(layer.split('student-frontend').length, 2);
+  assert.doesNotMatch(layer, /Sidebar/);
+  await write(layer);
+  assert.deepEqual(snapshot(), before);
+  assert.deepEqual([term.buffer.active.cursorX, term.buffer.active.cursorY], cursor);
+  await write('\x1b[4;1H\x1b[2Kchanged\x1b[10;1H');
+  assert.doesNotMatch(styles.draw(term), /student-frontend/);
+  render(styledTable.replace('example.org', 'example.net'), { ...defaults, tableRow: styles.record });
+  assert.doesNotMatch(styles.draw(term), /\x1b\]8;;/);
+});
+
+test('Codex screen draws the correct style for identical labels and restores the raw table', async (t) => {
+  const term = new xterm.Terminal({ cols: 96, rows: 12, allowProposedApi: true });
+  t.after(() => term.dispose());
+  const write = (text) => new Promise((resolve) => term.write(text, resolve));
+  const layer = codexScreen(defaults);
+  const lines = [
+    '• | 模块 | 状态 |',
+    '  | --- | --- |',
+    '  | API | **完成** |',
+    '  | API | *完成* |',
+    '› user',
+  ];
+  await write(lines.join('\r\n'));
+  const vt = layer.draw(term);
+  if (tableStyles(defaults)) {
+    assert.ok(vt.includes('\x1b[1m完成\x1b[0m'));
+    assert.ok(vt.includes('\x1b[3m完成\x1b[0m'));
+  }
+  await write(vt);
+  const row = (i) => term.buffer.active.getLine(i).translateToString(true);
+  assert.doesNotMatch(row(2), /\*/);
+  assert.equal(row(2), row(3));
+  await write(layer.before());
+  assert.deepEqual(
+    lines.map((_, i) => row(i)),
+    lines,
+  );
 });
 
 test('Codex screen rendering restores the original before a diff and never paints the prompt', async () => {

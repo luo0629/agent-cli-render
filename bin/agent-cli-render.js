@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { appearance, Headings } from '../src/appearance.js';
+import { tableStyles } from '../src/table-style.js';
 import { readFileSync } from 'node:fs';
 import { configPath, initConfig, loadConfig, validate } from '../src/config.js';
 import { graphics } from '../src/display.js';
@@ -129,6 +130,7 @@ async function main(args) {
       if (cmd === 'pipe') {
         // Only explicitly requested protocols can work without an input TTY.
         const { pictures } = await graphics(cfg, true);
+        if (process.stdout.isTTY) cfg.tableRow = tableStyles(cfg, pictures?.theme)?.preview;
         const stream = new MarkdownStream({ ...cfg, compactFallback: true, picture: pictures?.picture });
         const write = async (plain) => {
           if (plain && !process.stdout.write(pictures ? pictures.preview(plain) : plain))
@@ -150,6 +152,7 @@ async function main(args) {
       );
       const { pictures: images, status, reason } = await graphics(cfg, true);
       if (images) cfg.picture = images.picture;
+      if (process.stdout.isTTY) cfg.tableRow = tableStyles(cfg, images?.theme)?.preview;
       if (cfg.headings && process.stdout.isTTY)
         cfg.heading = new Headings(images?.theme ?? appearance(cfg.theme)).preview;
       // Remove user control bytes before adding our own color and graphics sequences.

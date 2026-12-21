@@ -2,11 +2,13 @@ import { width } from './cells.js';
 import { InlineMath } from './inline-math.js';
 import { alertStart } from './markdown.js';
 import { render } from './stream.js';
+import { tableStyles } from './table-style.js';
 
 // A profile, a custom server or a worktree has to be initialized by Codex itself.
 // Only use the rows already occupied by a complete visible block. No transcript,
 // config writes, simulated input, or file/image loading from terminal contents.
 export function codexScreen(cfg) {
+  const styles = tableStyles(cfg);
   const options = {
     ...cfg,
     plainBlocks: true,
@@ -86,6 +88,14 @@ export function codexScreen(cfg) {
         const lines = rows.slice(i, last + 1);
         const src = lines.join('\n');
         if (src.length > 4096) continue;
+        const painted = [];
+        options.tableRow =
+          styles && first.startsWith('|')
+            ? (text, runs) => {
+                painted.push(styles.preview(text, runs));
+                return text;
+              }
+            : undefined;
         const result = inline
           ? new InlineMath().feed(src, true)
           : render(src, { ...options, mathRows: lines.length }, () => term.cols);
@@ -109,7 +119,8 @@ export function codexScreen(cfg) {
           continue;
         for (let j = 0; j < lines.length; j++) {
           undo += pos(i + j) + lines[j];
-          out += pos(i + j) + (replacement[j] ?? '');
+          const line = replacement[j] ?? '';
+          out += pos(i + j) + (line.startsWith('│') ? (painted.shift() ?? line) : line);
         }
         i = last;
       }

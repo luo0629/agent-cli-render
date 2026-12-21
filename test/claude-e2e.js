@@ -21,7 +21,7 @@ const answer = [
   '```\n\n',
   '| 名称 | 值 |\n',
   '| --- | --- |\n',
-  '| 测试 | 42 |\n\n',
+  '| **测试** | `42` |\n\n',
   '> [!NOTE]\n',
   '> local fixture\n\n',
   'Energy: $E=mc',
@@ -129,7 +129,7 @@ server.listen(0, '127.0.0.1', () => {
   };
   const interval = setInterval(() => {
     last = readBuffer();
-    if (last.includes('END-FIXTURE')) {
+    if (last.includes('END-FIXTURE') && (env.NO_COLOR || raw.includes('\x1b[1m测试\x1b[0m'))) {
       clearInterval(interval);
       setTimeout(finish, 650);
     }
@@ -149,6 +149,10 @@ server.listen(0, '127.0.0.1', () => {
     try {
       assert.match(last, /END-FIXTURE/);
       assert.match(last, /│\s*测试\s*│\s*42/);
+      if (!env.NO_COLOR) {
+        assert.ok(raw.includes('\x1b[1m测试\x1b[0m'), 'missing bold table label');
+        assert.ok(/\x1b\[38;2;\d+;\d+;\d+m42\x1b\[0m/.test(raw), 'missing table code color');
+      }
       assert.match(last, /提示 · NOTE/);
       assert.match(last, /Energy: E = mc² and x₁/);
       if (mode === 'off') assert.match(last, /a \+ b[^\n]*\n[^\n]*─{7}[^\n]*\n[^\n]*2/);

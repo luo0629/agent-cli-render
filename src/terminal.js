@@ -252,7 +252,8 @@ export function frameParts(data, pictures, rows, tail = '', alternate = false) {
   if (start < data.length) parts.push(data.slice(start));
   return parts;
 }
-export function startTerminal(exe, args, env, pictures, screen) {
+export function startTerminal(exe, args, env, pictures, screen, tables) {
+  const images = pictures?.byId ?? new Map();
   const input = process.stdin,
     output = process.stdout;
   const cols = output.columns,
@@ -325,7 +326,7 @@ export function startTerminal(exe, args, env, pictures, screen) {
     }, 120);
   }
   function schedule() {
-    if (ended || pending || timer || (!screen && !pictures.byId.size)) return;
+    if (ended || pending || timer || (!screen && !images.size && !tables?.rows.size)) return;
     timer = setTimeout(() => {
       timer = null;
       if (ended || pending || frames.tail) return;
@@ -334,7 +335,7 @@ export function startTerminal(exe, args, env, pictures, screen) {
         if (layer) writeFrame(output, begin + layer + end);
         return;
       }
-      const layer = overlay.draw(term, dirty);
+      const layer = (images.size ? overlay.draw(term, dirty) : '') + (tables?.draw(term) ?? '');
       dirty = false;
       if (layer) {
         writeFrame(output, begin + layer + end);
@@ -395,16 +396,20 @@ export function startTerminal(exe, args, env, pictures, screen) {
           }
         }
         let layer = '';
-        if (pictures.byId.size && part.endsWith('\n') && dirty) {
+        if (images.size && part.endsWith('\n') && dirty) {
           layer = overlay.draw(term, dirty);
           dirty = false;
         }
         // The mirror needs the sentinels, but they must not flash on the physical terminal.
         const display = part.replace(/~([\da-f]{10})\.\d\d~/g, (text, id) =>
-          pictures.byId.has(id) ? ' '.repeat(text.length) : text,
+          images.has(id) ? ' '.repeat(text.length) : text,
         );
-        const painted = pictures.headings?.paint(display) ?? display;
-        if (pictures.byId.size && synchronized && part.endsWith(end)) {
+        let painted = pictures?.headings?.paint(display) ?? display;
+        if (synchronized && part.endsWith(end) && tables?.rows.size) {
+          const styled = tables.draw(term);
+          if (styled) painted = painted.slice(0, -end.length) + styled + end;
+        }
+        if (images.size && synchronized && part.endsWith(end)) {
           const composed = overlay.compose(term, painted, dirty);
           writeFrame(output, composed);
           if (composed.includes('\x1bP0;1;q')) settle();

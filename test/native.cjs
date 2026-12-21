@@ -397,6 +397,10 @@ enabled = false
     const wheel = await screenTest('sixel-wheel', process.execPath, [cli, 'please display fixture']);
     const vt = fs.readFileSync(path.join(home, 'sixel-wheel.vt'), 'utf8');
     assert.match(wheel, /Back to bottom/);
+    assert.ok(
+      /\x1b\[38;2;\d+;\d+;\d+mparticipant\x1b\[0m/.test(vt),
+      'missing inline code color in table',
+    );
     assert.match(wheel, /用户认证时序图/);
     assert.match(wheel, /登录流程/);
     assert.match(wheel, /电商下单流程/);

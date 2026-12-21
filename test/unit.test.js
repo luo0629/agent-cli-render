@@ -208,10 +208,69 @@ test('separators, escaped pipes, inline literals and non-table text', () => {
   const simple = '字段 | 说明\n:--- | ---:\n接口 | `A|B`';
   const grid = fmt(simple);
   assert.match(grid, /┬/);
-  assert.ok(grid.includes('`A|B`'));
+  assert.ok(grid.includes('A|B'));
+  assert.ok(!grid.includes('`A|B`'));
   assert.equal(fmt('x | y\nabc|def'), 'x | y\nabc|def');
   assert.equal(fmt('a|b\n---|---\n1|2'), 'a|b\n---|---\n1|2');
 });
+test('formatted cells use their visible width in grids, stacked rows and streamed replies', () => {
+  const input = [
+    '| **模块** | _改动内容_ |',
+    '| :--- | ---: |',
+    '| `student-frontend` | **无需结构变更** |',
+    '| `student-service` | [**复核接口**](https://example.org/api(v2)) |',
+    '| Student BFF | *身份检查*、~~旧版~~、__恢复__ |',
+  ].join('\n');
+  const plain = [
+    '| 模块 | 改动内容 |',
+    '| :--- | ---: |',
+    '| student-frontend | 无需结构变更 |',
+    '| student-service | 复核接口 |',
+    '| Student BFF | 身份检查、旧版、恢复 |',
+  ].join('\n');
+  for (const tables of ['auto', 'grid', 'stack']) {
+    for (const cols of [35, 88])
+      assert.equal(fmt(input, { tables }, cols), fmt(plain, { tables }, cols));
+    for (const size of [1, 7, 46])
+      assert.equal(streaming(input, size, { tables }), fmt(plain, { tables }));
+  }
+  assert.equal(fmt(input, { tables: 'off' }), input);
+  const fenced = '```md\n' + input + '\n```';
+  assert.equal(fmt(fenced), fenced);
+});
+
+test('auto keeps compact plain ASCII tables native but renders styled cells', () => {
+  const plain = '| Module | Change |\n| --- | --- |\n| app | OK |';
+  const styled = plain.replace('app | OK', '`app` | **OK**');
+  assert.equal(fmt(plain), plain);
+  const compact = 'a|b|c|d\n---|---|---|---\n1|2|3|4';
+  assert.equal(fmt(compact, {}, 36), compact);
+  assert.equal(fmt(styled), fmt(plain, { tables: 'grid' }));
+  assert.equal(fmt(styled, { tables: 'off' }), styled);
+});
+
+test('table labels preserve code contents, escapes, identifiers and unmatched markup', () => {
+  const row = (cell) => fmt('| 字段 | 示例 |\n| --- | --- |\n| 结果 | ' + cell + ' |');
+  for (const [markup, literal] of [
+    ['`**A|B**`', '**A|B**'],
+    ['``a`b|c``', 'a`b|c'],
+    ['[`a|b`](./guide.md)', 'a|b'],
+    ['`[text](path)`', '[text](path)'],
+    ['\\*literal\\*', '*literal*'],
+    ['***重要***', '重要'],
+    ['foo_bar_baz + a*b*c', 'foo_bar_baz + a*b*c'],
+    ['2 * 3 * 4', '2 * 3 * 4'],
+    ['**未闭合 [说明](url', '**未闭合 [说明](url'],
+  ]) {
+    const fields = row(markup)
+      .split('\n')
+      .find((line) => line.includes('结果'))
+      .split('│');
+    assert.equal(fields.length, 4);
+    assert.equal(fields[2].trim(), literal);
+  }
+});
+
 test('very narrow terminal stacks without dropping data', () => {
   const out = fmt(table, {}, 39);
   assert.ok(out.includes('模块 : 课件中心'));

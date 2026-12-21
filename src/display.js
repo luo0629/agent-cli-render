@@ -1,5 +1,30 @@
 import { Headings } from './appearance.js';
+import { tableStyles } from './table-style.js';
+
 export async function graphics(cfg, preview = false) {
+  const result = await detectGraphics(cfg, preview);
+  if (preview || !process.stdout.isTTY || !process.stdin.isTTY) return result;
+  const { pictures } = result;
+  const tables = tableStyles(cfg, pictures?.theme);
+  if (!pictures && !tables) return result;
+  try {
+    const { startTerminal } = await import('./terminal.js');
+    if (tables) cfg.tableRow = tables.record;
+    if (pictures) {
+      cfg.picture = pictures.picture;
+      if (cfg.headings) {
+        pictures.headings = new Headings(pictures.theme);
+        cfg.heading = pictures.headings.native;
+      }
+    }
+    return { terminal: (exe, args, env) => startTerminal(exe, args, env, pictures, undefined, tables) };
+  } catch (e) {
+    console.error('Terminal overlay unavailable: ' + e.message);
+    return { reason: e.message };
+  }
+}
+
+async function detectGraphics(cfg, preview) {
   if (cfg.mermaid !== 'auto' && !cfg.math && !cfg.imageRoot) return { reason: '未启用图形内容' };
   if (cfg.graphics === 'off') return { reason: 'graphics 已关闭' };
   if (!process.stdout.isTTY) return { reason: '输出不是交互终端' };
@@ -25,14 +50,7 @@ export async function graphics(cfg, preview = false) {
       passthrough,
     });
     const status = `${protocol === 'kitty' ? 'Kitty' : 'Sixel'}${passthrough ? ' / tmux' : ''} ${cell.width}x${cell.height}（${reason} · ${pictures.theme.name}）`;
-    if (preview) return { pictures, status };
-    const { startTerminal } = await import('./terminal.js');
-    cfg.picture = pictures.picture;
-    if (cfg.headings) {
-      pictures.headings = new Headings(pictures.theme);
-      cfg.heading = pictures.headings.native;
-    }
-    return { terminal: (exe, args, env) => startTerminal(exe, args, env, pictures) };
+    return { pictures, status };
   } catch (e) {
     if (!preview) console.error('Graphics unavailable: ' + e.message);
     return { reason: e.message };
