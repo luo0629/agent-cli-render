@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import xterm from '@xterm/headless';
-import { fontsAvailable } from '../src/art.js';
+import { fontsAvailable, raster } from '../src/art.js';
 import { defaults } from '../src/config.js';
 import { MarkdownStream, render } from '../src/stream.js';
 import { Pictures, wtCell } from '../src/graphics.js';
@@ -394,6 +394,37 @@ test('display equations center by logical cell width in preview and live overlay
         }
       }
     }
+  }
+});
+
+test('Sixel math strengthens thin strokes without filling gaps or changing dimensions', () => {
+  const src = String.raw`\oint_C \mathbf{F} \cdot d\mathbf{r}`;
+  for (const light of [false, true]) {
+    const p = new Pictures(wtCell, screen, {
+      protocol: 'sixel',
+      foreground: light ? '#000000' : '#ffffff',
+      background: light ? '#ffffff' : '#000000',
+      scale: 1.5,
+    });
+    p.picture(src, 80, 'math');
+    const [item] = p.byId.values();
+    const { image } = p.cache.get(item.id);
+    const raw = raster(item.v, 800, 500, 1.5);
+    assert.equal(image.width, raw.width);
+    assert.equal(image.height, raw.height);
+    let edges = 0;
+    for (let i = 0; i < raw.pixels.length; i += 4) {
+      const alpha = raw.pixels[i + 3];
+      assert.equal(image.pixels[i + 3], alpha ? 255 : 0);
+      if (!alpha) continue;
+      const contrast = light ? 255 - image.pixels[i] : image.pixels[i];
+      if (alpha === 255) assert.equal(contrast, 255);
+      if (alpha >= 64 && alpha <= 160) {
+        assert.ok(contrast > alpha && contrast < 255);
+        edges++;
+      }
+    }
+    assert.ok(edges > 0);
   }
 });
 

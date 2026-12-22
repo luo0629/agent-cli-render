@@ -201,12 +201,14 @@ export class Pictures {
       for (let i = 0; i < pixels.length; i += 4) {
         const alpha = pixels[i + 3] / 255;
         if (!alpha) continue;
+        // Sixel clients may enlarge the bitmap. Give fine strokes the coverage
+        // of two passes at the same position, preserving fully transparent gaps.
+        // Kitty carries the original alpha separately and needs straight RGB.
+        const coverage = this.protocol === 'kitty' ? 1 : alpha * (2 - alpha);
         for (let c = 0; c < 3; c++) {
           // Resvg returns premultiplied channels, including explicit TeX colors.
-          const ink = v.colored ? pixels[i + c] : fg[c] * alpha;
-          pixels[i + c] = Math.round(
-            this.protocol === 'kitty' ? Math.min(255, ink / alpha) : ink + bg[c] * (1 - alpha),
-          );
+          const ink = v.colored ? Math.min(255, pixels[i + c] / alpha) : fg[c];
+          pixels[i + c] = Math.round(ink * coverage + bg[c] * (1 - coverage));
         }
         if (this.protocol !== 'kitty') pixels[i + 3] = 255;
       }
