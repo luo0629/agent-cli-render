@@ -60,7 +60,7 @@ test('Windows Terminal probe accepts split cursor reports and preserves typed UT
     [...'∧∨─│╭█·◆∮∬'].map((s) => width(s)),
     [2, 1, 1, 1, 1, 2, 1, 2, 1, 2],
   );
-  assert.deepEqual(formula('\\oint_C f + \\iint_S g', 30).rows, ['∮ f + ∬ g', 'C     Ｓ']);
+  assert.deepEqual(formula('\\oint_C f + \\iint_S g', 30).rows, ['∮  f + ∬  g', ' C       S']);
   assert.equal(render(fraction, options).split('\n')[0], ' '.repeat(14) + '1');
   const rows = render(gantt, options).split('\n');
   for (const i of [2, 4, 6]) assert.equal(width(rows[i]), width(rows[0]));
@@ -114,28 +114,30 @@ test('timeout, invalid reports, noninteractive input and overrides keep terminal
 
 test('one-sided limits stack in display math, with linear fallback and graphics priority', () => {
   assert.deepEqual(formula('\\sum_{k=1} x', 30).rows, [' ∑  x', 'k=1']);
-  assert.deepEqual(formula('\\int^b x', 30).rows, ['b', '∫ x']);
+  assert.deepEqual(formula('\\int^b x', 30).rows, [' b', '∫  x']);
+  assert.deepEqual(formula('\\oint\\limits_C f', 30).rows, ['∮ f', 'C']);
+  assert.equal(formula('\\oint\\nolimits_C f', 30).rows, undefined);
   assert.equal(formula('\\sum\\nolimits_k x', 30).rows, undefined);
   assert.equal(formula('\\sum_{k=1} x', 4).rows, undefined);
   assert.equal(formula('\\oint_C f').text, '∮_C f');
   assert.equal(
     render(integrals, { ...options, mathRows: 2 }),
-    '∮ F · dr = ∬ (∇ × F) · dS\nC          S',
+    '∮  𝐅 · d𝐫 = ∬  (∇ × 𝐅) · d𝐒\n C           S',
   );
   assert.equal(render(fraction, { ...options, mathRows: 2 }), 'P ∧ Q ∨ R + 1 / 2');
   configureCells({ general: 2 });
   const [operators, limits] = render(integrals, options).split('\n');
-  assert.equal(operators, '∮ F · dr = ∬ (∇ × F) · dS');
-  assert.equal(limits.normalize('NFKC').trim().split(/ +/).join(''), 'CS');
+  assert.equal(operators, '∮  𝐅 · d𝐫 = ∬  (∇ × 𝐅) · d𝐒');
+  assert.deepEqual(formula('\\oint\\limits_C f', 30).rows, ['∮ f', 'Ｃ']);
   assert.equal(formula('\\oint_C f + \\iint_S g').text, '∮_C f + ∬_S g');
   for (const [op, lower] of [
-    ['∮', 'Ｃ'],
-    ['∬', 'Ｓ'],
+    ['∮', 'C'],
+    ['∬', 'S'],
   ]) {
     assert.ok(limits.includes(lower));
     assert.equal(
-      2 * wide(limits.slice(0, limits.indexOf(lower))) + wide(lower),
-      2 * wide(operators.slice(0, operators.indexOf(op))) + wide(op),
+      wide(limits.slice(0, limits.indexOf(lower))),
+      wide(operators.slice(0, operators.indexOf(op))) + wide(op),
     );
   }
   assert.equal(render(integrals, { ...options, graphics: 'auto', picture: () => 'image' }), 'image');

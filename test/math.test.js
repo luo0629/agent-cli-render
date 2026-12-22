@@ -140,13 +140,13 @@ test('complex math renders in both protocols and has a linear text fallback', ()
     [String.raw`\cfrac{1}{2}`, '1 / 2'],
     [String.raw`\cfrac[c]{1}{2}`, '1 / 2'],
     [String.raw`P(A \mid B) = \frac{P(B \mid A)P(A)}{P(B)}`, 'P(A | B) = P(B | A)P(A) / (P(B))'],
-    [String.raw`\mathbf{E}`, 'E'],
+    [String.raw`\mathbf{E}`, '𝐄'],
     [String.raw`\mathbb{R}`, 'ℝ'],
     [String.raw`\mathcal{L}`, 'L'],
     [String.raw`\operatorname{softmax}(x)`, 'softmax(x)'],
     [
       String.raw`\mathbf{E}[\mathbb{R}] + \mathcal{L} + \operatorname{softmax}(x)`,
-      'E[ℝ] + L + softmax(x)',
+      '𝐄[ℝ] + L + softmax(x)',
     ],
     [
       String.raw`\mathfrak{g} + \mathsf{T} + \mathtt{x} + \mathit{x} + \boldsymbol{x}`,
@@ -173,6 +173,33 @@ test('complex math renders in both protocols and has a linear text fallback', ()
       const svg = checkMathImage(p, src);
       if (src.includes('<')) assert.match(svg, /&lt;/);
     }
+  }
+});
+
+test('Stokes formula preserves vectors, differentials and integral domains in both renderers', () => {
+  const sample = readFileSync(new URL('../examples/terminal-width.md', import.meta.url), 'utf8').split(
+    /\r?\n/,
+  )[0];
+  const src = sample.slice(2, -2);
+  const linear = '∮_C 𝐅 · d𝐫 = ∬_S (∇ × 𝐅) · d𝐒';
+  const rows = ['∮  𝐅 · d𝐫 = ∬  (∇ × 𝐅) · d𝐒', ' C           S'];
+  assert.equal(formula(src).tex, src);
+  check('$' + src + '$', linear);
+  check(sample, linear, { ...defaults, mathRows: 1 });
+  check(sample, rows.join('\n'), { ...defaults, graphics: 'off', plainBlocks: true });
+  assert.equal(formula('\\frac{1}{\\mathbf{F}}').text, '1 / 𝐅');
+  assert.equal(formula('\\mathbf{Az} + \\mathbf r').text, '𝐀𝐳 + 𝐫');
+  for (const protocol of ['sixel', 'kitty']) {
+    const p = new Pictures(wtCell, screen, { protocol });
+    const svg = checkMathImage(p, src);
+    const glyphs = [...svg.matchAll(/data-c="([0-9A-F]+)"/g)]
+      .map(([, code]) => String.fromCodePoint(parseInt(code, 16)))
+      .join('');
+    assert.equal(glyphs, '∮𝐶𝐅⋅𝑑𝐫=∬𝑆(∇×𝐅)⋅𝑑𝐒');
+    assert.equal(svg.match(/data-mml-node="msub"/g)?.length, 2);
+    const item = p.bySource.get('math\0' + src);
+    assert.deepEqual(compactRows({ ...item, rows: 2 }, 80), rows);
+    assert.deepEqual(compactRows({ ...item, rows: 1 }, 80), [linear]);
   }
 });
 
@@ -265,7 +292,7 @@ const displays = [
   [
     String.raw`\int_0^\infty e^{-x^2}\,dx=\frac{\sqrt{\pi}}{2}`,
     '∫(0…∞) exp(-x²) dx = √π / 2',
-    ['∞                √π', '∫ exp(-x²) dx = ────', '0                2'],
+    [' ∞                √π', '∫  exp(-x²) dx = ────', ' 0                2'],
   ],
 ];
 test('display equations use offline glyph paths on transparent backgrounds, independent of Mermaid', () => {
@@ -438,7 +465,7 @@ test('Orca equations render borderless with actual powers, radicals and all thre
     p.picture(bare, 80, 'math');
     assert.equal(first.v.svg, p.bySource.get('math\0' + bare).v.svg);
     const text = render(gaussian, { ...cfg, graphics: 'off', plainBlocks: true });
-    assert.match(text, /∫  exp\(-x²\) dx = √π/);
+    assert.match(text, /∫   exp\(-x²\) dx = √π/);
     assert.doesNotMatch(text, /\\|【|】/);
     assert.match(text, /H₂ₙ/);
     assert.match(text, /k=0/);

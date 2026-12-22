@@ -195,7 +195,14 @@ function script(type, value) {
   const chars = [...value.replaceAll(' ', '')].map((ch) => raised[plain.indexOf(ch)]);
   if (chars.every(Boolean)) return chars.join('');
 }
-const simple = (s) => /^(?:[a-zA-Zα-ωΑ-Ω]|[0-9]+)$/.test(s);
+// Mathematical bold keeps TeX's vector/scalar distinction in plain text,
+// including messages where inserting terminal styling is not allowed.
+function boldLetter(ch) {
+  const first = ch >= 'a' ? 'a' : 'A';
+  const base = first === 'a' ? 0x1d41a : 0x1d400;
+  return String.fromCodePoint(base + ch.charCodeAt(0) - first.charCodeAt(0));
+}
+const simple = (s) => /^(?:[a-zA-Zα-ωΑ-Ω𝐀-𝐳]|[0-9]+)$/u.test(s);
 const largeOperator = /^[∑∏∫∬∭∮⋃⋂⋀⋁]$/;
 const parens = (s) => (simple(s) ? s : `(${s})`);
 
@@ -213,12 +220,19 @@ function displayRows(parts, columns) {
   const rows = ['', '', ''];
   let used = 0;
   for (const part of parts) {
-    const [top, middle, bottom] = typeof part === 'string' ? ['', part, ''] : part;
+    const [top, middle, bottom, side] = typeof part === 'string' ? ['', part, ''] : part;
     const span = Math.max(width(top), width(bottom));
     const baseline = middle ?? rule(roundRule(span + 2));
-    const size = Math.max(span, width(baseline));
+    const size = side ? width(baseline) + span : Math.max(span, width(baseline));
     used += size;
     if (used > columns) return;
+    if (side) {
+      const offset = ' '.repeat(width(baseline));
+      rows[0] += offset + pad(top, span);
+      rows[1] += pad(baseline, size);
+      rows[2] += offset + pad(bottom, span);
+      continue;
+    }
     const wideAnchor =
       middle == null ? width('─') === 2 : largeOperator.test(middle) && width(middle) === 2;
     rows[0] += centerScript(top, size, wideAnchor);
@@ -497,6 +511,7 @@ export function formula(source, columns = 0) {
     if (/^\\(?:mathrm|mathbf|mathbb|mathcal|mathfrak|mathsf|mathtt|mathit|boldsymbol)$/.test(t)) {
       const { text } = argument(depth);
       if (t !== '\\mathrm' && t !== '\\mathit') complex = true;
+      if (t === '\\mathbf' && /^[A-Za-z]+$/.test(text)) return [...text].map(boldLetter).join('');
       if (t === '\\mathbb' && /^[RNZQCEPH]+$/.test(text))
         return [...text].map((ch) => blackboard[ch]).join('');
       return text;
@@ -619,6 +634,9 @@ export function formula(source, columns = 0) {
       else text += operator && !unary ? ` ${a} ` : a;
       const indices = new Map();
       const limits = display && large && tokens[i] !== '\\nolimits';
+      // Integral scripts follow the sign on the right unless TeX explicitly
+      // requests stacked limits. Sums and products keep centered limits.
+      const side = /^[∫∬∭∮]$/.test(a) && tokens[i] !== '\\limits';
       if (
         (large || starred || /^\\(?:lim|limsup|liminf|max|min|sup|inf)$/.test(token)) &&
         (tokens[i] === '\\limits' || tokens[i] === '\\nolimits')
@@ -634,7 +652,12 @@ export function formula(source, columns = 0) {
       if (indices.size === 2 && large) {
         text += `(${indices.get('_')}…${indices.get('^')}) `;
         if (limits)
-          stack(start, text.length - 1, [indices.get('^'), a, indices.get('_').replace(' = ', '=')]);
+          stack(start, text.length - 1, [
+            indices.get('^'),
+            a,
+            indices.get('_').replace(' = ', '='),
+            side,
+          ]);
         continue;
       }
       // A power on a fraction applies to the whole ratio, not its numerator.
@@ -654,6 +677,7 @@ export function formula(source, columns = 0) {
           indices.get('^') ?? '',
           a,
           indices.get('_')?.replace(' = ', '=') ?? '',
+          side,
         ]);
       if (
         large ||
