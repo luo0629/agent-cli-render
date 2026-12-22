@@ -2,21 +2,25 @@ import stringWidth from 'string-width';
 
 // One CLI process renders to one terminal. SVG layout keeps its own fixed metrics.
 export let width = stringWidth;
-export let nameIntegrals = false;
-export function configureCells(
-  { general = 1, box = general, bar = general, dot = general, diamond = general } = {},
-  wt = false,
-) {
-  nameIntegrals = wt || general === 2;
+export function configureCells({
+  general = 1,
+  box = general,
+  bar = general,
+  dot = general,
+  diamond = general,
+  vee = general,
+  contour = general,
+  doubleIntegral = general,
+} = {}) {
   const measure = general === 1 ? stringWidth : (s) => stringWidth(s, { ambiguousIsNarrow: false });
-  if ([box, bar, dot, diamond].every((n) => n === general)) {
+  const units = { '█': bar, '·': dot, '◆': diamond, '∨': vee, '∮': contour, '∬': doubleIntegral };
+  if (box === general && Object.values(units).every((n) => n === general)) {
     width = measure;
     return;
   }
-  // Some fonts use a different width for line drawing and block elements.
+  // Font fallback can give individual math symbols different advances.
   // Substitute only for measuring, preserving the original glyphs in output.
-  const units = { '█': bar, '·': dot, '◆': diamond };
-  width = (s) => measure(s.replace(/[─-╿█·◆]/g, (ch) => ((units[ch] ?? box) === 2 ? '中' : 'x')));
+  width = (s) => measure(s.replace(/[─-╿█·◆∨∮∬]/g, (ch) => ((units[ch] ?? box) === 2 ? '中' : 'x')));
 }
 
 export function rule(columns) {

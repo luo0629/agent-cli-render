@@ -2,7 +2,7 @@ import { configureCells } from './cells.js';
 
 // Read consecutive cursor positions in one round trip. The initial report
 // gives us the actual starting column, even after a shell prompt.
-const sample = '∧─█·◆';
+const sample = '∧─█·◆∨∮∬';
 const report = /\x1b\[(\d+);(\d+)R/g;
 const query = '\x1b[6n';
 async function probe(input, output) {
@@ -40,8 +40,8 @@ async function probe(input, output) {
   if (positions.length !== sample.length + 1 || positions.some((p) => p[1] !== positions[0][1])) return;
   const sizes = positions.slice(1).map((p, i) => Number(p[2]) - Number(positions[i][2]));
   if (sizes.some((n) => n !== 1 && n !== 2)) return;
-  const [general, box, bar, dot, diamond] = sizes;
-  return { general, box, bar, dot, diamond };
+  const [general, box, bar, dot, diamond, vee, contour, doubleIntegral] = sizes;
+  return { general, box, bar, dot, diamond, vee, contour, doubleIntegral };
 }
 
 export async function calibrate(input = process.stdin, output = process.stdout, env = process.env) {
@@ -63,5 +63,5 @@ export async function calibrate(input = process.stdin, output = process.stdout, 
       // A terminal can reject raw mode or cursor reports. Keep narrow defaults.
     }
   }
-  configureCells(sizes, wt);
+  configureCells(sizes);
 }

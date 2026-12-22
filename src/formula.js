@@ -1,4 +1,4 @@
-import { nameIntegrals, pad, width, rule, roundRule } from './cells.js';
+import { pad, width, rule, roundRule } from './cells.js';
 
 const operators = new Map(
   'arg max min sup inf dim ker deg gcd hom Pr det lim sin cos tan log ln exp sinh cosh tanh arcsin arccos arctan sec csc cot'
@@ -199,6 +199,14 @@ const simple = (s) => /^(?:[a-zA-Zα-ωΑ-Ω]|[0-9]+)$/.test(s);
 const largeOperator = /^[∑∏∫∬∭∮⋃⋂⋀⋁]$/;
 const parens = (s) => (simple(s) ? s : `(${s})`);
 
+// A single ASCII digit or letter cannot straddle two terminal cells. Use
+// its fullwidth form only in a display stack with a double-width anchor.
+function centerScript(text, size, wideAnchor) {
+  if (wideAnchor && size % 2 === 0 && /^[a-zA-Z0-9]$/.test(text))
+    text = String.fromCharCode(text.charCodeAt(0) + 0xfee0);
+  return pad(text, size, 'center');
+}
+
 // Each stack occupies a single baseline slot. Nested expressions stay linear
 // so each equation in an aligned display can use at most three rows.
 function displayRows(parts, columns) {
@@ -211,9 +219,11 @@ function displayRows(parts, columns) {
     const size = Math.max(span, width(baseline));
     used += size;
     if (used > columns) return;
-    rows[0] += pad(top, size, 'center');
+    const wideAnchor =
+      middle == null ? width('─') === 2 : largeOperator.test(middle) && width(middle) === 2;
+    rows[0] += centerScript(top, size, wideAnchor);
     rows[1] += pad(baseline, size, 'center');
-    rows[2] += pad(bottom, size, 'center');
+    rows[2] += centerScript(bottom, size, wideAnchor);
   }
   return rows.map((line) => line.trimEnd()).filter(Boolean);
 }
@@ -596,11 +606,8 @@ export function formula(source, columns = 0) {
       const slot = display ? {} : undefined;
       if (token === '\\left' && ++fences > 8) throw Error('too many delimiters');
       if (token === '\\right' && --fences < 0) throw Error('unmatched delimiter');
-      const glyph = atom(depth, slot);
-      const large = largeOperator.test(glyph);
-      // Font fallback can make a contour integral look like an italic f.
-      const a =
-        nameIntegrals && glyph === '∮' ? '∮(oint)' : nameIntegrals && glyph === '∬' ? '∬(iint)' : glyph;
+      const a = atom(depth, slot);
+      const large = largeOperator.test(a);
       if (slot?.lines && !start && !fences && (i === tokens.length || tokens[i] === '}'))
         return { text: a, rows: slot.lines };
       const relation = token === '\\mid' || /^[=<>≤≥≈≠→∤∥⊥∈∉∋⊂⊃⊆⊇⟹⟺⇒⇐⇔←↔↦∝≡≅∼≃≪≫⊨⊢]$/.test(a);

@@ -51,14 +51,17 @@ test('Windows Terminal probe accepts split cursor reports and preserves typed UT
     '你\x1b[4;3R\x1b[4;',
     '5R\x1b[4;6R\x1b[4;8R',
     '好\x1b[4;9R\x1b[4;11R',
+    '\x1b[4;12R\x1b[4;13R\x1b[4;15R',
   ]);
   assert.equal(rest, '你好');
-  assert.equal(written.match(/\x1b\[6n/g).length, 6);
+  assert.equal(written.match(/\x1b\[6n/g).length, 9);
   assert.match(written, /^\x1b7.*\x1b8/);
   assert.deepEqual(
-    [...'∧∨─│╭█·◆'].map((s) => width(s)),
-    [2, 2, 1, 1, 1, 2, 1, 2],
+    [...'∧∨─│╭█·◆∮∬'].map((s) => width(s)),
+    [2, 1, 1, 1, 1, 2, 1, 2, 1, 2],
   );
+  assert.deepEqual(formula('\\oint_C f + \\iint_S g', 30).rows, ['∮ f + ∬ g', 'C     Ｓ']);
+  assert.equal(render(fraction, options).split('\n')[0], ' '.repeat(14) + '1');
   const rows = render(gantt, options).split('\n');
   for (const i of [2, 4, 6]) assert.equal(width(rows[i]), width(rows[0]));
   assert.ok(rows[2].includes('█'.repeat(9) + '·'.repeat(18)));
@@ -86,7 +89,7 @@ test('a headless terminal answers the query and restores the cursor without visi
   await new Promise((resolve) => term.write('xyz', resolve));
   assert.deepEqual(
     reports,
-    [4, 5, 6, 7, 8, 9].map((n) => '\x1b[1;' + n + 'R'),
+    [4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => '\x1b[1;' + n + 'R'),
   );
   assert.equal(term.buffer.active.getLine(0).translateToString(true), 'abcxyz');
   assert.equal(term.buffer.active.cursorX, 6);
@@ -96,7 +99,7 @@ test('a headless terminal answers the query and restores the cursor without visi
 test('timeout, invalid reports, noninteractive input and overrides keep terminal input safe', async () => {
   assert.equal((await terminal(['x\x1b[1;1R'])).rest, 'x');
   assert.equal(width('─'), 1);
-  await terminal(['\x1b[1;1R\x1b[1;3R\x1b[1;5R\x1b[1;9R\x1b[1;11R\x1b[1;13R']);
+  await terminal([[1, 3, 5, 9, 11, 13, 15, 17, 19].map((col) => '\x1b[1;' + col + 'R').join('')]);
   assert.equal(width('∧─'), 2);
   assert.equal((await terminal([], {}, true)).written, '');
   assert.equal((await terminal([], { WT_SESSION: 'test' }, false)).written, '');
@@ -122,14 +125,17 @@ test('one-sided limits stack in display math, with linear fallback and graphics 
   assert.equal(render(fraction, { ...options, mathRows: 2 }), 'P ∧ Q ∨ R + 1 / 2');
   configureCells({ general: 2 });
   const [operators, limits] = render(integrals, options).split('\n');
+  assert.equal(operators, '∮ F · dr = ∬ (∇ × F) · dS');
+  assert.equal(limits.normalize('NFKC').trim().split(/ +/).join(''), 'CS');
+  assert.equal(formula('\\oint_C f + \\iint_S g').text, '∮_C f + ∬_S g');
   for (const [op, lower] of [
-    ['∮(oint)', 'C'],
-    ['∬(iint)', 'S'],
+    ['∮', 'Ｃ'],
+    ['∬', 'Ｓ'],
   ]) {
-    assert.ok(operators.includes(op));
+    assert.ok(limits.includes(lower));
     assert.equal(
-      wide(limits.slice(0, limits.indexOf(lower))),
-      wide(operators.slice(0, operators.indexOf(op))) + Math.floor((wide(op) - 1) / 2),
+      2 * wide(limits.slice(0, limits.indexOf(lower))) + wide(lower),
+      2 * wide(operators.slice(0, operators.indexOf(op))) + wide(op),
     );
   }
   assert.equal(render(integrals, { ...options, graphics: 'auto', picture: () => 'image' }), 'image');
@@ -141,14 +147,21 @@ test('one-sided limits stack in display math, with linear fallback and graphics 
 
 test('fractions center both rows after logical operators under both cell policies', () => {
   assert.equal(render(fraction, options), '             1\nP ∧ Q ∨ R + ───\n             2');
-  for (const general of [1, 2]) {
-    configureCells({ general });
-    const measure = general === 2 ? wide : stringWidth;
-    const [top, mid, bottom] = render(fraction, options).split('\n');
-    const start = measure(mid.slice(0, mid.indexOf('─')));
-    for (const line of [top, bottom])
-      assert.ok(Math.abs(2 * measure(line) - 1 - start - measure(mid)) <= 1);
-  }
+  for (const general of [1, 2])
+    for (const box of [1, 2]) {
+      configureCells({ general, box });
+      const [top, mid, bottom] = render(fraction, options).split('\n');
+      const start = (general === 2 ? wide : stringWidth)('P ∧ Q ∨ R + ');
+      assert.equal(mid, 'P ∧ Q ∨ R + ' + '─'.repeat(box === 2 ? 2 : 3));
+      const end = start + box * mid.match(/─+$/)[0].length;
+      for (const [i, line] of [top, bottom].entries()) {
+        const digit = line.trim();
+        assert.equal(digit.normalize('NFKC'), String(i + 1));
+        assert.equal(2 * line.indexOf(digit) + stringWidth(digit), start + end);
+      }
+    }
+  assert.equal(formula('\\frac{1}{2}').text, '1 / 2');
+  assert.deepEqual(formula('\\frac{12}{34}', 4).rows, [' 12', '──', ' 34']);
 });
 
 test('double-width rounded boxes keep borders and separators aligned on odd and even screens', () => {
