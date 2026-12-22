@@ -136,6 +136,8 @@ Run `agent-render config init` to create `~/.agent-cli-render/config.json` (or o
 
 Interactive Windows Terminal sessions measure the column widths of math symbols, borders and bars before rendering. Run `agent-render preview examples/terminal-width.md --graphics off` from the repository to check your font. Pipes, redirected output and probe timeouts default to one column for ambiguous characters. Set `AGENT_CLI_RENDER_AMBIGUOUS_WIDTH` to `2` or `1` to override the width and skip detection.
 
+Text mode preserves bold Latin letters in expressions such as `\mathbf{F}` and places integral scripts on the right. Use `\int\limits` to center them above and below the sign. Sixel rendering increases contrast for fine strokes. To enlarge the sample on a graphics terminal, run `agent-render preview examples/terminal-width.md --graphics auto --scale 1.5`.
+
 ## How It Works
 
 Agent CLI Render is an unofficial cross-platform local display adapter. It processes a copy of assistant replies strictly in memory and renders diagrams inside the same terminal. Input, approvals, and session history remain managed by the official CLI, with zero binary patching and no extra model requests.
