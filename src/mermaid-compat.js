@@ -1,5 +1,6 @@
 import { parseMermaid } from 'beautiful-mermaid';
-import { width, wrap } from './cells.js';
+import width from 'string-width';
+import { wrapSvg as wrap } from './cells.js';
 
 const lineBreak = /<br\s*\/?>/gi;
 const esc = (s) =>

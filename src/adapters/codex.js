@@ -2,6 +2,7 @@ import { capabilities, locateCodex, route, version } from '../launcher.js';
 import { native, bridge } from '../bridge.js';
 import { loadConfig, configPath } from '../config.js';
 import { graphics } from '../display.js';
+import { calibrate } from '../terminal-width.js';
 
 export { locateCodex as detect };
 export function probe() {
@@ -76,6 +77,7 @@ export async function launch(args, { integration, bypass, overrides }) {
   if (!cfg.enabled) return direct();
   Object.assign(cfg, overrides);
   if (plan.terminal || !api.ready) {
+    await calibrate();
     const { startTerminal } = await import('../terminal.js');
     const { codexScreen } = await import('../codex-screen.js');
     const child = startTerminal(install.exe, args, process.env, undefined, codexScreen(cfg));

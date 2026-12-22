@@ -1,6 +1,7 @@
 import { emitKeypressEvents } from 'node:readline';
 import { appearance } from './appearance.js';
-import { pad, width, wrap } from './cells.js';
+import { pad, width, wrap, rule as horizontal } from './cells.js';
+import { calibrate } from './terminal-width.js';
 import { loadConfig } from './config.js';
 import { integrationStatus, manageProfile, profilePath } from './profile.js';
 
@@ -57,9 +58,9 @@ function middle(text, limit) {
   const chars = Array.from(graphemes.segment(text), ({ segment }) => segment);
   let left = '',
     right = '';
-  const half = Math.floor((limit - 1) / 2);
+  const half = Math.floor((limit - width('…')) / 2);
   while (chars.length && width(left + chars[0]) <= half) left += chars.shift();
-  const remaining = limit - width(left) - 1;
+  const remaining = limit - width(left) - width('…');
   while (chars.length && width(chars.at(-1) + right) <= remaining) right = chars.pop() + right;
   return `${left}…${right}`;
 }
@@ -125,9 +126,10 @@ export function renderSetupFrame(
   const en = locale === 'en';
   const c = palette(theme, color);
   const size = Math.min(78, Math.max(58, cols - 4));
-  const inner = size - 6;
+  const line = horizontal(size - 2 * width('│'));
+  const inner = width(line) - 4;
   const lines = [];
-  const rule = (left, right) => lines.push(c.line(left + '─'.repeat(size - 2) + right));
+  const rule = (left, right) => lines.push(c.line(left + line + right));
   const edge = c.line('│');
   const row = (text = '') => lines.push(`${edge}  ${pad(text, inner)}  ${edge}`);
   rule('╭', '╮');
@@ -234,6 +236,7 @@ async function select(state, options) {
     emitKeypressEvents(stdin);
     stdin.setRawMode(true);
     stdin.on('keypress', keypress).once('end', cancel).once('error', reject);
+    stdin.resume();
     stdout.on('resize', draw);
     process.once('SIGINT', cancel).once('SIGTERM', cancel);
     stdout.write('\x1b[?25l');
@@ -258,6 +261,7 @@ export async function runSetup({ profileFile, version, adapters }) {
     const item = adapter.probe();
     return { ...item, integration: integrationStatus(profile, item.id) };
   });
+  await calibrate();
   const state = await select(createSetupState(items), { profile, version, theme });
   if (!state) return console.log('已取消，未修改 Shell 配置。');
 

@@ -1,4 +1,4 @@
-import { pad, width } from './cells.js';
+import { nameIntegrals, pad, width, rule, roundRule } from './cells.js';
 
 const operators = new Map(
   'arg max min sup inf dim ker deg gcd hom Pr det lim sin cos tan log ln exp sinh cosh tanh arcsin arccos arctan sec csc cot'
@@ -207,7 +207,7 @@ function displayRows(parts, columns) {
   for (const part of parts) {
     const [top, middle, bottom] = typeof part === 'string' ? ['', part, ''] : part;
     const span = Math.max(width(top), width(bottom));
-    const baseline = middle ?? '─'.repeat(span + 2);
+    const baseline = middle ?? rule(roundRule(span + 2));
     const size = Math.max(span, width(baseline));
     used += size;
     if (used > columns) return;
@@ -215,7 +215,7 @@ function displayRows(parts, columns) {
     rows[1] += pad(baseline, size, 'center');
     rows[2] += pad(bottom, size, 'center');
   }
-  return rows.map((line) => line.trimEnd());
+  return rows.map((line) => line.trimEnd()).filter(Boolean);
 }
 
 // This is also the allowlist before typesetting. Never pass arbitrary TeX,
@@ -596,7 +596,11 @@ export function formula(source, columns = 0) {
       const slot = display ? {} : undefined;
       if (token === '\\left' && ++fences > 8) throw Error('too many delimiters');
       if (token === '\\right' && --fences < 0) throw Error('unmatched delimiter');
-      const a = atom(depth, slot);
+      const glyph = atom(depth, slot);
+      const large = largeOperator.test(glyph);
+      // Font fallback can make a contour integral look like an italic f.
+      const a =
+        nameIntegrals && glyph === '∮' ? '∮(oint)' : nameIntegrals && glyph === '∬' ? '∬(iint)' : glyph;
       if (slot?.lines && !start && !fences && (i === tokens.length || tokens[i] === '}'))
         return { text: a, rows: slot.lines };
       const relation = token === '\\mid' || /^[=<>≤≥≈≠→∤∥⊥∈∉∋⊂⊃⊆⊇⟹⟺⇒⇐⇔←↔↦∝≡≅∼≃≪≫⊨⊢]$/.test(a);
@@ -607,7 +611,7 @@ export function formula(source, columns = 0) {
       if (/^[∀∃∄]$/.test(a)) text += ` ${a} `;
       else text += operator && !unary ? ` ${a} ` : a;
       const indices = new Map();
-      const large = largeOperator.test(a);
+      const limits = display && large && tokens[i] !== '\\nolimits';
       if (
         (large || starred || /^\\(?:lim|limsup|liminf|max|min|sup|inf)$/.test(token)) &&
         (tokens[i] === '\\limits' || tokens[i] === '\\nolimits')
@@ -622,7 +626,7 @@ export function formula(source, columns = 0) {
       // on the lower bound. Use a single range in linear text instead.
       if (indices.size === 2 && large) {
         text += `(${indices.get('_')}…${indices.get('^')}) `;
-        if (display)
+        if (limits)
           stack(start, text.length - 1, [indices.get('^'), a, indices.get('_').replace(' = ', '=')]);
         continue;
       }
@@ -638,6 +642,12 @@ export function formula(source, columns = 0) {
           else text += type + parens(value);
         }
       }
+      if (limits && indices.size === 1)
+        stack(start, text.length, [
+          indices.get('^') ?? '',
+          a,
+          indices.get('_')?.replace(' = ', '=') ?? '',
+        ]);
       if (
         large ||
         ((operators.has(token.slice(1)) || token === '\\operatorname') &&

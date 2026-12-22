@@ -1,20 +1,46 @@
-import width from 'string-width';
-export { width };
+import stringWidth from 'string-width';
+
+// One CLI process renders to one terminal. SVG layout keeps its own fixed metrics.
+export let width = stringWidth;
+export let nameIntegrals = false;
+export function configureCells(
+  { general = 1, box = general, bar = general, dot = general, diamond = general } = {},
+  wt = false,
+) {
+  nameIntegrals = wt || general === 2;
+  const measure = general === 1 ? stringWidth : (s) => stringWidth(s, { ambiguousIsNarrow: false });
+  if ([box, bar, dot, diamond].every((n) => n === general)) {
+    width = measure;
+    return;
+  }
+  // Some fonts use a different width for line drawing and block elements.
+  // Substitute only for measuring, preserving the original glyphs in output.
+  const units = { '█': bar, '·': dot, '◆': diamond };
+  width = (s) => measure(s.replace(/[─-╿█·◆]/g, (ch) => ((units[ch] ?? box) === 2 ? '中' : 'x')));
+}
+
+export function rule(columns) {
+  return '─'.repeat(Math.floor(columns / width('─')));
+}
+export function roundRule(columns) {
+  const unit = width('─');
+  return Math.ceil(columns / unit) * unit;
+}
 const words = new Intl.Segmenter('zh', { granularity: 'word' });
 const segments = new Intl.Segmenter('zh', { granularity: 'grapheme' });
-export function wrap(s, max) {
+export function wrap(s, max, measure = width) {
   const result = [];
   for (const line of s.replace(/\t/g, '    ').split(/<br\s*\/?>|\r?\n/i)) {
     let current = '',
       n = 0;
     function* parts() {
       for (const item of words.segment(line)) {
-        if (width(item.segment) <= max) yield item;
+        if (measure(item.segment) <= max) yield item;
         else yield* segments.segment(item.segment);
       }
     }
     for (const { segment } of parts()) {
-      const size = width(segment);
+      const size = measure(segment);
       if (n + size > max && n > 0) {
         result.push(current);
         current = '';
@@ -27,6 +53,7 @@ export function wrap(s, max) {
   }
   return result;
 }
+export const wrapSvg = (s, max) => wrap(s, max, stringWidth);
 export function pad(s, n, align = 'left') {
   const extra = Math.max(0, n - width(s));
   const before = align === 'right' ? extra : align === 'center' ? Math.floor(extra / 2) : 0;

@@ -1,5 +1,5 @@
 import { parseMermaid, renderMermaidASCII } from 'beautiful-mermaid';
-import { fenced, pad, width, wrap } from './cells.js';
+import { fenced, pad, width, wrap, rule, roundRule } from './cells.js';
 import { formatDate, parseGantt } from './gantt.js';
 import { structuredDiagram } from './structured-diagrams.js';
 import { normalizeMermaid } from './mermaid-compat.js';
@@ -59,23 +59,24 @@ function chain(list, w, limit) {
     if (row) lines.push(row);
     return lines;
   }
-  const blocks = list.map((n) => wrap(label(n), Math.min(limit, w - 4)));
-  let size = Math.max(6, ...blocks.flat().map((s) => width(s)));
-  // Odd internal cell count places the arrow directly on the center column.
-  if (size % 2 === 0 && size < w - 4) size++;
-  const center = ' '.repeat(Math.floor((size + 4) / 2));
+  const edges = 2 * width('│ ');
+  const space = w - edges;
+  const blocks = list.map((n) => wrap(label(n), Math.min(limit, space - (space % width('─')))));
+  let size = roundRule(Math.max(6, ...blocks.flat().map((s) => width(s))));
+  if (size % 2 === 0 && size < space && width('─') === 1) size++;
+  const center = pad('↓', size + edges, 'center').trimEnd();
   const lines = [];
   for (const [i, block] of blocks.entries()) {
     if (i) {
       const caption = list[i - 1].caption;
       if (caption)
-        for (const part of wrap(caption, w - 2)) lines.push(pad(part, size + 4, 'center').trimEnd());
-      lines.push(center + '↓');
+        for (const part of wrap(caption, w - 2)) lines.push(pad(part, size + edges, 'center').trimEnd());
+      lines.push(center);
     }
     lines.push(
-      '╭' + '─'.repeat(size + 2) + '╮',
+      '╭' + rule(size + 2) + '╮',
       ...block.map((s) => '│ ' + pad(s, size, 'center') + ' │'),
-      '╰' + '─'.repeat(size + 2) + '╯',
+      '╰' + rule(size + 2) + '╯',
     );
   }
   return lines;
@@ -187,12 +188,24 @@ function characterGraph(src, w) {
     substitutions.set(segment, code);
     return code;
   }).join('');
-  const output = renderMermaidASCII(proxy, {
-    colorMode: 'none',
-    paddingX: 3,
-    paddingY: 2,
-    boxBorderPadding: 1,
-  });
+  const draw = (useAscii) =>
+    renderMermaidASCII(proxy, {
+      useAscii,
+      colorMode: 'none',
+      paddingX: 3,
+      paddingY: 2,
+      boxBorderPadding: 1,
+    });
+  let output = draw(false);
+  // The library positions connectors on a single-cell grid. Expand the
+  // grid, keeping labels intact, before replacing the two-letter proxies.
+  if (output.split('\n').some((row) => width(row) > row.length)) {
+    const expanded = output.replace(
+      /[─-╿█·◆▶◀▲▼]| +|[^ \n─-╿█·◆▶◀▲▼]+(?: [^ \n─-╿█·◆▶◀▲▼]+)*/g,
+      (run) => pad(run, 2 * run.length, 'center'),
+    );
+    output = expanded.split('\n').every((line) => width(line.trimEnd()) <= w) ? expanded : draw(true);
+  }
   const keys = [...chars.keys()];
   const restored = keys.length
     ? output.replace(new RegExp(keys.join('|'), 'g'), (s) => chars.get(s))
@@ -315,7 +328,7 @@ function pie(lines, w) {
     const ratio = num / total;
     result.push(
       ...wrap(`${name}  ${num}  (${(100 * ratio).toFixed(1)}%)`, w),
-      '█'.repeat(Math.round(Math.min(w, 40) * ratio)),
+      '█'.repeat(Math.round(Math.floor(Math.min(w, 40) / width('█')) * ratio)),
     );
   }
   return result;
@@ -328,9 +341,10 @@ function mindmap(lines, w) {
     while (levels.length && depth <= levels.at(-1)) levels.pop();
     const indent = '  '.repeat(Math.min(levels.length, Math.floor((w - 8) / 2)));
     const name = row.trim().replace(/^(?:\w+)?\(\((.+)\)\)$/, '$1');
+    const prefix = levels.length ? '└─' : '◆ ';
     out.push(
-      ...wrap(name, w - indent.length - 2).map(
-        (s, i) => indent + (i ? '  ' : levels.length ? '└─' : '◆ ') + s,
+      ...wrap(name, w - indent.length - width(prefix)).map(
+        (s, i) => indent + (i ? ' '.repeat(width(prefix)) : prefix) + s,
       ),
     );
     levels.push(depth);
@@ -342,9 +356,13 @@ function gantt(rows, w) {
   if (!chart) return ganttList(rows, w);
   const { title, rangeMin, rangeMax, axisFormat } = chart;
   const out = title ? wrap(title, w) : [];
-  const indent = ' '.repeat(Math.min(5, Math.max(0, w - 12)));
-  const track = Math.min(36, Math.max(12, w - 8), w);
-  const column = (day) => Math.round(((day - rangeMin) / (rangeMax - rangeMin)) * track);
+  const indent = ' '.repeat(Math.min(width('  ├─ '), Math.max(0, w - 12)));
+  const unit = Math.max(width('█'), width('·'), width('◆'));
+  const slots = Math.floor(Math.min(36, Math.max(12, w - 8), w) / unit);
+  const track = slots * unit;
+  const column = (day) => Math.round(((day - rangeMin) / (rangeMax - rangeMin)) * slots);
+  const empty = '·'.repeat(unit / width('·'));
+  const filled = '█'.repeat(unit / width('█'));
   let first = formatDate(rangeMin, axisFormat),
     last = formatDate(rangeMax, axisFormat);
   const compact = width(first) + width(last) + 1 > track;
@@ -360,9 +378,12 @@ function gantt(rows, w) {
       out.push(...wrap('▸ ' + label, w));
       continue;
     }
-    const from = Math.min(track - 1, column(start));
+    const from = Math.min(slots - 1, column(start));
     const to = milestone ? from + 1 : Math.max(from + 1, column(end));
-    const bar = '·'.repeat(from) + (milestone ? '◆' : '█'.repeat(to - from)) + '·'.repeat(track - to);
+    const bar =
+      empty.repeat(from) +
+      (milestone ? pad('◆', unit) : filled.repeat(to - from)) +
+      empty.repeat(slots - to);
     let format = axisFormat;
     if (format === '%Y-%m-%d') {
       if (!Number.isInteger(start) || !Number.isInteger(end)) format = '%m-%d %H:%M';
@@ -383,7 +404,10 @@ function ganttList(rows, w) {
     else if (/^section\s/i.test(s)) out.push(...wrap('▸ ' + s.slice(8), w));
     else if (s.includes(':')) {
       const k = s.indexOf(':');
-      out.push(...wrap('  ├─ ' + s.slice(0, k).trim(), w), ...wrap('     ' + s.slice(k + 1).trim(), w));
+      out.push(
+        ...wrap('  ├─ ' + s.slice(0, k).trim(), w),
+        ...wrap(' '.repeat(width('  ├─ ')) + s.slice(k + 1).trim(), w),
+      );
       hasTask = true;
     } else out.push(...wrap(s, w));
   }

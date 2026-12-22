@@ -64,7 +64,7 @@ export class SyncFrames {
 export function compactRows(item, cols) {
   const src = item.src?.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ') ?? '';
   if (cols < 2 || !src) return [];
-  if (item.v?.ink && item.rows >= 3) {
+  if (item.v?.ink && item.rows >= 2) {
     const rows = formula(src, cols)?.rows;
     if (rows && rows.length <= item.rows) return rows;
   }
@@ -82,7 +82,9 @@ export function compactRows(item, cols) {
   );
   if (summary.length > item.rows) {
     summary.length = item.rows;
-    summary[item.rows - 1] = wrap(summary.at(-1), cols - 1)[0] + '…';
+    const remaining = cols - width('…');
+    const prefix = wrap(summary.at(-1), remaining)[0];
+    summary[item.rows - 1] = (width(prefix) <= remaining ? prefix : '') + '…';
   }
   return summary.filter((s) => width(s) <= cols);
 }

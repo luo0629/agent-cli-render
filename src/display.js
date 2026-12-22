@@ -1,7 +1,9 @@
 import { Headings } from './appearance.js';
 import { tableStyles } from './table-style.js';
+import { calibrate } from './terminal-width.js';
 
 export async function graphics(cfg, preview = false) {
+  await calibrate();
   const result = await detectGraphics(cfg, preview);
   if (preview || !process.stdout.isTTY || !process.stdin.isTTY) return result;
   const { pictures } = result;

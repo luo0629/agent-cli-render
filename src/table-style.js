@@ -1,5 +1,6 @@
 import { appearance, channels } from './appearance.js';
 import { width } from './cells.js';
+import bufferWidth from 'string-width';
 
 export function tableStyles(cfg, theme, env = process.env) {
   if ((cfg.tables === 'off' && !cfg.alerts) || env.NO_COLOR || (env.TERM === 'dumb' && !env.WT_SESSION))
@@ -56,7 +57,8 @@ export class TableStyles {
     const indent = text.length - text.trimStart().length;
     const spans = runs.map((run) => {
       const label = text.slice(run.start, run.end);
-      return { x: width(text.slice(indent, run.start)), label, value: this.span(label, run) };
+      const prefix = text.slice(indent, run.start);
+      return { x: width(prefix), bufferX: bufferWidth(prefix), label, value: this.span(label, run) };
     });
     const previous = this.rows.get(key);
     // Never pick an arbitrary URL when two visually identical rows disagree.
@@ -97,7 +99,8 @@ export class TableStyles {
         }
       }
       const spans = this.rows.get(key);
-      if (!spans || start + width(key) >= term.cols) continue;
+      const prefix = raw.slice(0, start);
+      if (!spans || width(prefix) + width(key) >= term.cols) continue;
       // A wrapped stacked value can be an ordinary word. Only repaint it
       // alongside its field, not on an unrelated line in the conversation.
       if (!key.startsWith('│') && !key.includes(' : ')) {
@@ -108,10 +111,13 @@ export class TableStyles {
         if (!start || !above || (!above.includes(' : ') && !above.endsWith(' :'))) continue;
       }
       // Reject stale positions (e.g. a TUI using different emoji widths).
-      for (const { x, label, value } of spans) {
-        const col = start + x;
-        if (!label.trim() || line.translateToString(false, col, col + width(label)) !== label) continue;
-        out += `\x1b[${y + 1};${col + 1}H` + value;
+      for (const { x, bufferX, label, value } of spans) {
+        // xterm's headless buffer uses narrow ambiguous cells even if the
+        // physical terminal reports wide ones.
+        const col = bufferWidth(prefix) + bufferX;
+        if (!label.trim() || line.translateToString(false, col, col + bufferWidth(label)) !== label)
+          continue;
+        out += `\x1b[${y + 1};${width(prefix) + x + 1}H` + value;
       }
     }
     return out ? '\x1b7' + out + '\x1b8' : '';

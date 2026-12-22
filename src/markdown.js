@@ -1,4 +1,4 @@
-import { wrap, width, pad, fenced } from './cells.js';
+import { wrap, width, pad, fenced, rule, roundRule } from './cells.js';
 // Accept both outer-pipe GFM and unbordered tables. Never guess a missing column.
 export function cells(line) {
   if (!line.includes('|') || /^( {4}|\t)/.test(line)) return null;
@@ -156,7 +156,7 @@ function tableLine(parts, paint) {
 function stacked(header, rows, w, paint) {
   const lines = [];
   for (const [index, row] of rows.entries()) {
-    if (index) lines.push('─'.repeat(w));
+    if (index) lines.push(rule(w));
     for (const [j, value] of row.entries()) {
       const name = { ...header[j], text: (header[j].text || `#${j + 1}`) + ' : ' };
       const space = width(name.text);
@@ -175,12 +175,13 @@ export function table(rows, w, mode, original, paint) {
   const [header, sep, ...records] = rows;
   if (!records.length || mode === 'off' || !divider(sep, header.length)) return original;
   const n = header.length,
-    budget = w - 3 * n - 1;
+    unit = width('─'),
+    budget = w - 2 * n - (n + 1) * width('│');
   const align = sep.map((s) => (s.endsWith(':') ? (s.startsWith(':') ? 'center' : 'right') : 'left'));
   const raw = [header, ...records];
   const content = raw.map((row) => row.map(cellText));
   const [head, ...data] = content;
-  const want = head.map((_, j) => Math.max(3, ...content.map((row) => width(row[j].text))));
+  const want = head.map((_, j) => roundRule(Math.max(3, ...content.map((row) => width(row[j].text)))));
   // Only pass through compact ASCII tables if no inline markup needed rendering.
   if (
     mode === 'auto' &&
@@ -193,16 +194,16 @@ export function table(rows, w, mode, original, paint) {
     return stacked(head, data, w, paint);
   const sizes = want.map((v) => Math.min(v, 4));
   let spare = budget - sizes.reduce((a, b) => a + b, 0);
-  while (spare > 0) {
+  while (spare >= unit) {
     let best = -1;
     for (let i = 0; i < n; i++)
       if (sizes[i] < want[i] && (best < 0 || want[i] / sizes[i] > want[best] / sizes[best])) best = i;
     if (best < 0) break;
-    sizes[best]++;
-    spare--;
+    sizes[best] += unit;
+    spare -= unit;
   }
-  const rule = (a, b, c) => a + sizes.map((v) => '─'.repeat(v + 2)).join(b) + c;
-  const lines = [rule('╭', '┬', '╮')];
+  const border = (a, b, c) => a + sizes.map((v) => rule(v + 2)).join(b) + c;
+  const lines = [border('╭', '┬', '╮')];
   for (const [r, row] of content.entries()) {
     const blocks = row.map((val, j) => cellLines(val, sizes[j], align[j]));
     const h = Math.max(...blocks.map((b) => b.length));
@@ -211,9 +212,9 @@ export function table(rows, w, mode, original, paint) {
       for (const [j, block] of blocks.entries()) parts.push(' ', block[y] ?? ' '.repeat(sizes[j]), ' │');
       lines.push(tableLine(parts, paint));
     }
-    if (!r || (h > 1 && r < data.length)) lines.push(rule('├', '┼', '┤'));
+    if (!r || (h > 1 && r < data.length)) lines.push(border('├', '┼', '┤'));
   }
-  lines.push(rule('╰', '┴', '╯'));
+  lines.push(border('╰', '┴', '╯'));
   return fenced(lines);
 }
 const titles = { NOTE: '提示', TIP: '建议', IMPORTANT: '重要', WARNING: '警告', CAUTION: '注意' };
@@ -222,15 +223,16 @@ export function alertBlock(raw, w, paint) {
   const [head, ...body] = raw.split(/\r?\n/);
   const [, k, caption] = head.match(alertStart);
   const title = k.toUpperCase();
+  const available = w - 2 * width('│ ');
   const lines = [
     `${titles[title]} · ${title}` + (caption ? '  ' + caption : ''),
     ...body.map((s) => s.replace(/^ {0,3}> ?/, '')),
-  ].flatMap((s) => cellLines(cellText(s), w - 4));
-  const size = Math.max(...lines.map(({ text }) => width(text)));
-  const rule = '─'.repeat(size + 2);
+  ].flatMap((s) => cellLines(cellText(s), available - (available % width('─'))));
+  const size = roundRule(Math.max(...lines.map(({ text }) => width(text))));
+  const edge = rule(size + 2);
   return fenced([
-    '╭' + rule + '╮',
+    '╭' + edge + '╮',
     ...lines.map((line) => tableLine(['│ ', line, ' '.repeat(size - width(line.text)) + ' │'], paint)),
-    '╰' + rule + '╯',
+    '╰' + edge + '╯',
   ]);
 }

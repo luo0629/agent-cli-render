@@ -155,6 +155,20 @@ npm uninstall -g agent-cli-render
 
 `agent-cli-render preview ./examples/demo.md --width 56` 可预览自己的 Markdown。它演示本项目施加的变换，不是一个独立的完整 Markdown 阅读器。
 
+### 检查中文终端的列宽
+
+在仓库根目录运行 `agent-render preview examples/terminal-width.md --graphics off`，可以同时查看积分下标、分数、提示框、中文表格和甘特图。交互式 Windows Terminal 在启动时通过光标位置报告分别测量数学符号、框线、条形、间隔点和里程碑。探测最多等待 250 毫秒。管道输入、重定向输出、tmux 和 GNU Screen 会跳过探测。没有有效结果时，东亚宽度不确定的字符按一列排版。
+
+若终端报告的列宽与字体显示不符，或希望把管道输出用于双列环境，可在 PowerShell 中手动指定列宽，预览后恢复自动检测。
+
+```powershell
+$env:AGENT_CLI_RENDER_AMBIGUOUS_WIDTH = '2'
+agent-render preview examples/terminal-width.md --graphics off
+Remove-Item Env:AGENT_CLI_RENDER_AMBIGUOUS_WIDTH
+```
+
+设为 `1` 可以强制使用单列。两个值都会跳过列宽探测，均不改变图形尺寸。
+
 ## Codex 工作方式与边界
 
 1. 消息增强模式启动官方 `codex --remote` 作为唯一可见的终端界面；后台运行同一官方程序的 `app-server --stdio`。本地连接只绑定 `127.0.0.1` 临时端口，每次生成新的连接凭据，且只接入一个客户端。

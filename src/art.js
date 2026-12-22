@@ -6,7 +6,8 @@ import { renderMermaidSVG } from 'beautiful-mermaid';
 import { normalizeMermaid } from './mermaid-compat.js';
 import { retryLayout } from './flow-layout.js';
 import { longChain, pathOrder } from './diagrams.js';
-import { width, wrap } from './cells.js';
+import width from 'string-width';
+import { wrapSvg as wrap } from './cells.js';
 import { formatDate, parseGantt } from './gantt.js';
 
 // Use the host font database, including its fallback faces for mixed scripts.

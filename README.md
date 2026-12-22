@@ -136,6 +136,8 @@ npm uninstall -g agent-cli-render  # 卸载
 
 也可通过环境变量 `AGENT_CLI_RENDER_CONFIG` 指定配置文件路径，更多参数见 [完整使用手册](docs/guide.zh-CN.md#配置)。
 
+交互式 Windows Terminal 会在渲染前测量数学符号、框线和条形的列宽。用 `agent-render preview examples/terminal-width.md --graphics off` 可检查当前字体。管道、重定向或探测超时时，宽度不确定的字符默认占一列。可将 `AGENT_CLI_RENDER_AMBIGUOUS_WIDTH` 设为 `2` 或 `1` 手动指定并跳过探测。
+
 ## 工作原理
 
 Agent CLI Render 是一个非官方的跨平台本地显示适配器。它仅在内存中处理助手回复副本，并将图表直接绘制在原终端窗口中；输入、审批与会话历史仍完全由官方 CLI 管理，不修改官方二进制文件，也不会发起额外模型请求。
