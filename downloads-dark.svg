@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 533" width="800" height="533" role="img" aria-label="agent-cli-render npm Download History (4,745 total)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 533" width="800" height="533" role="img" aria-label="agent-cli-render npm Download History (4,799 total)">
   <defs>
     <filter id="xkcdify" x="-10" y="-10" width="820" height="553" filterUnits="userSpaceOnUse">
       <feTurbulence type="fractalNoise" baseFrequency="0.05" result="noise"/>
@@ -23,24 +23,24 @@
   <text x="64" y="69" text-anchor="end" class="hand" fill="#ffffff" font-size="14.5">6K</text>
   <line x1="76" y1="467" x2="76" y2="473" stroke="#ffffff" stroke-width="2" filter="url(#xkcdify)"/>
   <text x="76" y="491" text-anchor="start" class="hand" fill="#ffffff" font-size="14.5">Dec 14</text>
-  <line x1="235.23" y1="467" x2="235.23" y2="473" stroke="#ffffff" stroke-width="2" filter="url(#xkcdify)"/>
-  <text x="235.23" y="491" text-anchor="middle" class="hand" fill="#ffffff" font-size="14.5">Dec 17</text>
-  <line x1="341.38" y1="467" x2="341.38" y2="473" stroke="#ffffff" stroke-width="2" filter="url(#xkcdify)"/>
-  <text x="341.38" y="491" text-anchor="middle" class="hand" fill="#ffffff" font-size="14.5">Dec 19</text>
-  <line x1="500.62" y1="467" x2="500.62" y2="473" stroke="#ffffff" stroke-width="2" filter="url(#xkcdify)"/>
-  <text x="500.62" y="491" text-anchor="middle" class="hand" fill="#ffffff" font-size="14.5">Dec 22</text>
-  <line x1="606.77" y1="467" x2="606.77" y2="473" stroke="#ffffff" stroke-width="2" filter="url(#xkcdify)"/>
-  <text x="606.77" y="491" text-anchor="middle" class="hand" fill="#ffffff" font-size="14.5">Dec 24</text>
+  <line x1="223.86" y1="467" x2="223.86" y2="473" stroke="#ffffff" stroke-width="2" filter="url(#xkcdify)"/>
+  <text x="223.86" y="491" text-anchor="middle" class="hand" fill="#ffffff" font-size="14.5">Dec 17</text>
+  <line x1="371.71" y1="467" x2="371.71" y2="473" stroke="#ffffff" stroke-width="2" filter="url(#xkcdify)"/>
+  <text x="371.71" y="491" text-anchor="middle" class="hand" fill="#ffffff" font-size="14.5">Dec 20</text>
+  <line x1="470.29" y1="467" x2="470.29" y2="473" stroke="#ffffff" stroke-width="2" filter="url(#xkcdify)"/>
+  <text x="470.29" y="491" text-anchor="middle" class="hand" fill="#ffffff" font-size="14.5">Dec 22</text>
+  <line x1="618.14" y1="467" x2="618.14" y2="473" stroke="#ffffff" stroke-width="2" filter="url(#xkcdify)"/>
+  <text x="618.14" y="491" text-anchor="middle" class="hand" fill="#ffffff" font-size="14.5">Dec 25</text>
   <line x1="766" y1="467" x2="766" y2="473" stroke="#ffffff" stroke-width="2" filter="url(#xkcdify)"/>
-  <text x="766" y="491" text-anchor="end" class="hand" fill="#ffffff" font-size="14.5">Dec 27</text>
-  <path d="M 76 467 C 93.69 453.32 111.38 444.82 129.08 425.96 C 146.77 407.1 164.46 370.59 182.15 353.82 C 199.85 337.05 217.54 337.05 235.23 323.73 C 252.92 310.41 270.62 290.47 288.31 272.62 C 306 254.76 323.69 220.94 341.38 216.6 C 359.08 212.27 376.77 212.27 394.46 209.95 C 412.15 207.64 429.85 190.16 447.54 183.15 C 465.23 176.15 482.92 171.68 500.62 167.91 C 518.31 164.13 536 162.46 553.69 160.52 C 571.38 158.58 589.08 157.73 606.77 156.29 C 624.46 154.84 642.15 153 659.85 151.85 C 677.54 150.71 695.23 150.03 712.92 149.44 C 730.62 148.84 748.31 148.67 766 148.29" fill="none" stroke="#f06449" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" filter="url(#xkcdify)"/>
+  <text x="766" y="491" text-anchor="end" class="hand" fill="#ffffff" font-size="14.5">Dec 28</text>
+  <path d="M 76 467 C 92.43 453.32 108.86 444.82 125.29 425.96 C 141.71 407.1 158.14 370.59 174.57 353.82 C 191 337.05 207.43 337.05 223.86 323.73 C 240.29 310.41 256.71 290.47 273.14 272.62 C 289.57 254.76 306 220.94 322.43 216.6 C 338.86 212.27 355.29 212.27 371.71 209.95 C 388.14 207.64 404.57 190.16 421 183.15 C 437.43 176.15 453.86 171.68 470.29 167.91 C 486.71 164.13 503.14 162.46 519.57 160.52 C 536 158.58 552.43 157.73 568.86 156.29 C 585.29 154.84 601.71 153 618.14 151.85 C 634.57 150.71 651 149.92 667.43 149.44 C 683.86 148.95 700.29 148.95 716.71 148.29 C 733.14 147.64 749.57 145.88 766 144.67" fill="none" stroke="#f06449" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" filter="url(#xkcdify)"/>
   <g transform="translate(90, 74)">
     <rect x="0" y="0" width="244" height="34" rx="5" ry="5" fill="#0d1117" fill-opacity="0.88" stroke="#ffffff" stroke-width="2" filter="url(#xkcdify)"/>
     <rect x="10" y="12" width="10" height="10" rx="2" ry="2" fill="#f06449" filter="url(#xkcdify)"/>
-    <text x="27" y="22" class="hand" fill="#ffffff" font-size="14.5">agent-cli-render (4,745)</text>
+    <text x="27" y="22" class="hand" fill="#ffffff" font-size="14.5">agent-cli-render (4,799)</text>
   </g>
   <text x="421" y="519" text-anchor="middle" class="hand" fill="#ffffff" font-size="17">Date</text>
-  <text x="76" y="519" class="hand" fill="#8b949e" font-size="13.5">Last 30 days: 4,745</text>
+  <text x="76" y="519" class="hand" fill="#8b949e" font-size="13.5">Last 30 days: 4,799</text>
   <text x="22" y="265.5" text-anchor="middle" class="hand" fill="#ffffff" font-size="17" transform="rotate(-90 22 265.5)">Cumulative npm Downloads</text>
-  <text x="766" y="519" text-anchor="end" class="hand" fill="#8b949e" font-size="13.5">api.npmjs.org · 2026-12-27</text>
+  <text x="766" y="519" text-anchor="end" class="hand" fill="#8b949e" font-size="13.5">api.npmjs.org · 2026-12-28</text>
 </svg>
